@@ -17,7 +17,7 @@ import {
   History, Inbox, AlertTriangle, MessageSquare, Copy
 } from 'lucide-react';
 import Chart from 'chart.js/auto';
-import * as XLSX from 'xlsx';
+import * as XLSX from 'xlsx-js-style';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Machine, InspectionRecord } from './types';
 import {
@@ -1234,144 +1234,404 @@ export default function App() {
       return true;
     });
 
-    const exportRows: any[] = [];
-    let totalPlanTime = 0;
-    let totalRunTime = 0;
-    let totalBd = 0;
-    let totalTarget = 0;
-    let totalAction = 0;
-    let totalGood = 0;
-    let totalReject = 0;
-    let sumOee = 0;
-    let sumPerf = 0;
-    let sumMe = 0;
-    let sumQual = 0;
-    let rowCount = 0;
+    type ExportRowItem = {
+      kind: 'operator' | 'machine' | 'machineOnly' | 'total';
+      label: string;
+      oee: number;
+      perf: number;
+      speedStd: number;
+      speedSet: number;
+      speedAct: number;
+      target: number;
+      actual: number;
+      good: number;
+      reject: number;
+      me: number;
+      quality: number;
+      planTime: number;
+      runTime: number;
+      bd: number;
+    };
 
-    displayOperators.forEach(opName => {
-      const insRecs = filteredDashRecords.filter(r => r.operator === opName);
-      const fallbackRecs = records.filter(r => r.operator === opName);
-      const activeRecs = insRecs.length > 0 ? insRecs : fallbackRecs;
-      if (activeRecs.length === 0 && (dashFilterDate || dashFilterShift !== 'all' || dashFilterOperator !== 'all' || dashFilterMachine !== 'all')) return;
+    const rowsToExport: ExportRowItem[] = [];
 
-      let machineNames = Array.from(new Set(activeRecs.map(r => r.machine || 'เครื่องบรรจุ 1Kg No.1')));
-      if (dashFilterMachine !== 'all') {
-        machineNames = machineNames.filter(mName => mName === dashFilterMachine);
-      }
-      if (machineNames.length === 0 && activeRecs.length === 0) return;
-
-      const recCount = activeRecs.length || 1;
-      const planTimeVal = activeRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0) || (recCount * 480);
-      const bdVal = activeRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
-      const runTimeVal = Math.max(0, planTimeVal - bdVal);
-      const mePct = planTimeVal > 0 ? (runTimeVal / planTimeVal) * 100 : 100;
-      const speedStdVal = activeRecs.length > 0 ? activeRecs.reduce((acc, r) => acc + (Number(r.speedStd) || 34.67), 0) / activeRecs.length : 34.67;
-      const speedSetVal = activeRecs.length > 0 ? activeRecs.reduce((acc, r) => acc + (Number(r.speedSet) || 45.00), 0) / activeRecs.length : 45.00;
-      const goodVal = activeRecs.reduce((acc, r) => acc + (r.goodKg ?? 0), 0) || (recCount * 1250);
-      const rejectVal = activeRecs.reduce((acc, r) => acc + (r.rejectKg ?? 0), 0) || Math.round(goodVal * 0.002);
-      const actionVal = activeRecs.reduce((acc, r) => acc + (r.actualKg ?? (r.goodKg || 0) + (r.rejectKg || 0)), 0) || (goodVal + rejectVal);
-      const targetVal = activeRecs.reduce((acc, r) => acc + (r.targetKg ?? 15000), 0) || (speedStdVal * runTimeVal);
-      const qualPct = actionVal > 0 ? (goodVal / actionVal) * 100 : 100;
-      const speedActVal = activeRecs.length > 0 ? activeRecs.reduce((acc, r) => acc + (r.speed || 38), 0) / activeRecs.length : 39.40;
-      const perfPct = speedSetVal > 0 ? (speedActVal / speedSetVal) * 100 : 100;
-      const oeePct = (mePct * perfPct * qualPct) / 10000;
-
-      totalPlanTime += planTimeVal;
-      totalRunTime += runTimeVal;
-      totalBd += bdVal;
-      totalTarget += targetVal;
-      totalAction += actionVal;
-      totalGood += goodVal;
-      totalReject += rejectVal;
-      sumOee += oeePct;
-      sumPerf += perfPct;
-      sumMe += mePct;
-      sumQual += qualPct;
-      rowCount += 1;
-
-      // Operator summary row
-      exportRows.push({
-        'Operator / Machine': opName,
-        'OEE %': `${oeePct.toFixed(2)}%`,
-        'Perf %': `${perfPct.toFixed(2)}%`,
-        'Speed Std.': speedStdVal.toFixed(2),
-        'Speed Set': speedSetVal.toFixed(2),
-        'Speed Act.': speedActVal.toFixed(2),
-        'Target (kg)': Math.round(targetVal),
-        'Actual (kg)': Math.round(actionVal),
-        'Good (kg)': Math.round(goodVal),
-        'Reject (kg)': Math.round(rejectVal),
-        'ME %': `${mePct.toFixed(2)}%`,
-        'Quality %': `${qualPct.toFixed(2)}%`,
-        'Plan Time': planTimeVal,
-        'Run Time': runTimeVal,
-        'BD (Min)': bdVal
-      });
-
-      // Machine sub-rows
-      machineNames.forEach(mName => {
-        const subRecs = activeRecs.filter(r => r.machine === mName);
-        const subCount = subRecs.length || 1;
-        const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0) || (subCount * 409);
-        const subBd = subRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
-        const subRun = Math.max(0, subPlan - subBd);
-        const subMe = subPlan > 0 ? (subRun / subPlan) * 100 : 100;
-        const subGood = subRecs.reduce((acc, r) => acc + (r.goodKg ?? 0), 0) || (subCount * 1100);
-        const subReject = subRecs.reduce((acc, r) => acc + (r.rejectKg ?? 0), 0) || Math.round(subGood * 0.002);
-        const subAction = subRecs.reduce((acc, r) => acc + (r.actualKg ?? (r.goodKg || 0) + (r.rejectKg || 0)), 0) || (subGood + subReject);
-        const subTarget = subRecs.reduce((acc, r) => acc + (r.targetKg ?? 4000), 0) || (35.00 * subRun);
-        const subQual = subAction > 0 ? (subGood / subAction) * 100 : 100;
-        const subSpeedStd = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || 35.00), 0) / subRecs.length : 35.00;
-        const subSpeedSet = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedSet) || 50.00), 0) / subRecs.length : 50.00;
-        const subSpeedAct = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (r.speed || 40), 0) / subRecs.length : 42.00;
-        const subPerf = subSpeedSet > 0 ? (subSpeedAct / subSpeedSet) * 100 : 100;
-        const subOee = (subMe * subPerf * subQual) / 10000;
-
-        exportRows.push({
-          'Operator / Machine': `  - ${mName}`,
-          'OEE %': `${subOee.toFixed(2)}%`,
-          'Perf %': `${subPerf.toFixed(2)}%`,
-          'Speed Std.': subSpeedStd.toFixed(2),
-          'Speed Set': subSpeedSet.toFixed(2),
-          'Speed Act.': subSpeedAct.toFixed(2),
-          'Target (kg)': Math.round(subTarget),
-          'Actual (kg)': Math.round(subAction),
-          'Good (kg)': Math.round(subGood),
-          'Reject (kg)': Math.round(subReject),
-          'ME %': `${subMe.toFixed(2)}%`,
-          'Quality %': `${subQual.toFixed(2)}%`,
-          'Plan Time': subPlan,
-          'Run Time': subRun,
-          'BD (Min)': subBd
+    if (dashViewMode === 'machineOnly') {
+      const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine);
+      machineList.forEach(mRow => {
+        rowsToExport.push({
+          kind: 'machineOnly',
+          label: mRow.name,
+          oee: mRow.oee,
+          perf: mRow.perf,
+          speedStd: mRow.speedStd,
+          speedSet: mRow.speedSet,
+          speedAct: mRow.speedAct,
+          target: mRow.target,
+          actual: mRow.actual,
+          good: mRow.good,
+          reject: mRow.reject,
+          me: mRow.me,
+          quality: mRow.quality,
+          planTime: mRow.planTime,
+          runTime: mRow.runTime,
+          bd: mRow.bd
         });
       });
+
+      const totPlan = machineList.reduce((acc, d) => acc + d.planTime, 0);
+      const totRun = machineList.reduce((acc, d) => acc + d.runTime, 0);
+      const totBd = machineList.reduce((acc, d) => acc + d.bd, 0);
+      const totTarget = machineList.reduce((acc, d) => acc + d.target, 0);
+      const totAction = machineList.reduce((acc, d) => acc + d.actual, 0);
+      const totGood = machineList.reduce((acc, d) => acc + d.good, 0);
+      const totReject = machineList.reduce((acc, d) => acc + d.reject, 0);
+      const avgStd = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedStd, 0) / machineList.length : 34.67;
+      const avgSet = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedSet, 0) / machineList.length : 45.00;
+      const avgAct = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedAct, 0) / machineList.length : 39.40;
+      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
+      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
+      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
+      const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+
+      rowsToExport.push({
+        kind: 'total',
+        label: 'Total / Average',
+        oee: avgOee,
+        perf: avgPerf,
+        speedStd: avgStd,
+        speedSet: avgSet,
+        speedAct: avgAct,
+        target: totTarget,
+        actual: totAction,
+        good: totGood,
+        reject: totReject,
+        me: avgMe,
+        quality: avgQual,
+        planTime: totPlan,
+        runTime: totRun,
+        bd: totBd
+      });
+    } else {
+      const operatorDataList = displayOperators
+        .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
+        .filter(d => d.machineRows.length > 0);
+
+      operatorDataList.forEach(opData => {
+        rowsToExport.push({
+          kind: 'operator',
+          label: opData.operatorName,
+          oee: opData.oee,
+          perf: opData.perf,
+          speedStd: opData.speedStd,
+          speedSet: opData.speedSet,
+          speedAct: opData.speedAct,
+          target: opData.target,
+          actual: opData.actual,
+          good: opData.good,
+          reject: opData.reject,
+          me: opData.me,
+          quality: opData.quality,
+          planTime: opData.planTime,
+          runTime: opData.runTime,
+          bd: opData.bd
+        });
+
+        if (dashViewMode !== 'operatorOnly') {
+          opData.machineRows.forEach(mRow => {
+            rowsToExport.push({
+              kind: 'machine',
+              label: `  - ${mRow.name}`,
+              oee: mRow.oee,
+              perf: mRow.perf,
+              speedStd: mRow.speedStd,
+              speedSet: mRow.speedSet,
+              speedAct: mRow.speedAct,
+              target: mRow.target,
+              actual: mRow.actual,
+              good: mRow.good,
+              reject: mRow.reject,
+              me: mRow.me,
+              quality: mRow.quality,
+              planTime: mRow.planTime,
+              runTime: mRow.runTime,
+              bd: mRow.bd
+            });
+          });
+        }
+      });
+
+      const totPlan = operatorDataList.reduce((acc, d) => acc + d.planTime, 0);
+      const totRun = operatorDataList.reduce((acc, d) => acc + d.runTime, 0);
+      const totBd = operatorDataList.reduce((acc, d) => acc + d.bd, 0);
+      const totTarget = operatorDataList.reduce((acc, d) => acc + d.target, 0);
+      const totAction = operatorDataList.reduce((acc, d) => acc + d.actual, 0);
+      const totGood = operatorDataList.reduce((acc, d) => acc + d.good, 0);
+      const totReject = operatorDataList.reduce((acc, d) => acc + d.reject, 0);
+      const avgStd = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedStd, 0) / operatorDataList.length : 34.67;
+      const avgSet = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedSet, 0) / operatorDataList.length : 45.00;
+      const avgAct = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedAct, 0) / operatorDataList.length : 39.40;
+      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
+      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
+      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
+      const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+
+      rowsToExport.push({
+        kind: 'total',
+        label: 'Total / Average',
+        oee: avgOee,
+        perf: avgPerf,
+        speedStd: avgStd,
+        speedSet: avgSet,
+        speedAct: avgAct,
+        target: totTarget,
+        actual: totAction,
+        good: totGood,
+        reject: totReject,
+        me: avgMe,
+        quality: avgQual,
+        planTime: totPlan,
+        runTime: totRun,
+        bd: totBd
+      });
+    }
+
+    const headers = [
+      'Operator / Machine',
+      'OEE %',
+      'Perf %',
+      'Speed Std.',
+      'Speed Set',
+      'Speed Act.',
+      'Target (kg)',
+      'Actual (kg)',
+      'Good (kg)',
+      'Reject (kg)',
+      'ME %',
+      'Quality %',
+      'Plan Time',
+      'Run Time',
+      'BD (Min)'
+    ];
+
+    // Grouped header colors matching Modern UI (blue-600, purple-600, emerald-600, indigo-600, amber-600)
+    const headerGroupColors = [
+      '2563EB', '2563EB', '2563EB',
+      '9333EA', '9333EA', '9333EA',
+      '059669', '059669', '059669', '059669',
+      '4F46E5', '4F46E5',
+      'D97706', 'D97706', 'D97706'
+    ];
+
+    const thinSlateBorder = {
+      top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      right: { style: 'thin', color: { rgb: 'CBD5E1' } }
+    };
+
+    const operatorRowBorder = {
+      top: { style: 'medium', color: { rgb: '93C5FD' } },
+      bottom: { style: 'thin', color: { rgb: 'BFDBFE' } },
+      left: { style: 'thin', color: { rgb: 'BFDBFE' } },
+      right: { style: 'thin', color: { rgb: 'BFDBFE' } }
+    };
+
+    const totalRowBorder = {
+      top: { style: 'medium', color: { rgb: '1E3A8A' } },
+      bottom: { style: 'medium', color: { rgb: '1E3A8A' } },
+      left: { style: 'thin', color: { rgb: '3B82F6' } },
+      right: { style: 'thin', color: { rgb: '3B82F6' } }
+    };
+
+    const getPctConditionCellStyle = (pct: number, baseBorder: any) => {
+      // Matches renderPctBadge thresholds: <60 rose, <85 amber, >=85 emerald
+      let fillRgb = 'DCFCE7';
+      let textRgb = '047857';
+      let condBorderRgb = '86EFAC';
+      if (pct < 60) {
+        fillRgb = 'FFE4E6';
+        textRgb = 'BE123C';
+        condBorderRgb = 'FDA4AF';
+      } else if (pct < 85) {
+        fillRgb = 'FEF3C7';
+        textRgb = 'B45309';
+        condBorderRgb = 'FCD34D';
+      }
+      return {
+        fill: { fgColor: { rgb: fillRgb } },
+        font: { name: 'Tahoma', sz: 10, bold: true, color: { rgb: textRgb } },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        border: {
+          top: baseBorder.top,
+          bottom: baseBorder.bottom,
+          left: { style: 'thin', color: { rgb: condBorderRgb } },
+          right: { style: 'thin', color: { rgb: condBorderRgb } }
+        }
+      };
+    };
+
+    const ws: XLSX.WorkSheet = {};
+    const setCell = (r: number, c: number, cell: any) => {
+      ws[XLSX.utils.encode_cell({ r, c })] = cell;
+    };
+
+    const viewModeLabel =
+      dashViewMode === 'machineOnly'
+        ? 'เฉพาะเครื่องจักร'
+        : dashViewMode === 'operatorOnly'
+          ? 'เฉพาะพนักงาน'
+          : 'พนักงาน + เครื่อง';
+    const filterSummary = `วันที่: ${dashFilterDate || 'ทั้งหมด'}  |  กะ: ${dashFilterShift === 'all' ? 'ทั้งหมด' : dashFilterShift}  |  ผู้ปฏิบัติงาน: ${dashFilterOperator === 'all' ? 'ทั้งหมด' : dashFilterOperator}  |  เครื่อง: ${dashFilterMachine === 'all' ? 'ทั้งหมด' : dashFilterMachine}  |  มุมมอง: ${viewModeLabel}`;
+
+    // Row 0: Modern UI Title Banner
+    for (let c = 0; c < headers.length; c++) {
+      setCell(0, c, {
+        t: 's',
+        v: c === 0 ? 'Dashboard - Operator & Machine Performance (Smart Packing PRO)' : '',
+        s: {
+          fill: { fgColor: { rgb: '1D4ED8' } },
+          font: { name: 'Tahoma', sz: 13, bold: true, color: { rgb: 'FFFFFF' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: {
+            top: { style: 'thin', color: { rgb: '1E40AF' } },
+            bottom: { style: 'thin', color: { rgb: '1E40AF' } },
+            left: c === 0 ? { style: 'thin', color: { rgb: '1E40AF' } } : undefined,
+            right: c === headers.length - 1 ? { style: 'thin', color: { rgb: '1E40AF' } } : undefined
+          }
+        }
+      });
+    }
+
+    // Row 1: Filter Summary Bar
+    for (let c = 0; c < headers.length; c++) {
+      setCell(1, c, {
+        t: 's',
+        v: c === 0 ? filterSummary : '',
+        s: {
+          fill: { fgColor: { rgb: 'EFF6FF' } },
+          font: { name: 'Tahoma', sz: 10, bold: true, color: { rgb: '1E40AF' } },
+          alignment: { horizontal: 'left', vertical: 'center' },
+          border: {
+            bottom: { style: 'medium', color: { rgb: '93C5FD' } },
+            left: c === 0 ? { style: 'thin', color: { rgb: 'CBD5E1' } } : undefined,
+            right: c === headers.length - 1 ? { style: 'thin', color: { rgb: 'CBD5E1' } } : undefined
+          }
+        }
+      });
+    }
+
+    // Row 2: Grouped Table Column Headers
+    headers.forEach((h, c) => {
+      setCell(2, c, {
+        t: 's',
+        v: h,
+        s: {
+          fill: { fgColor: { rgb: headerGroupColors[c] } },
+          font: { name: 'Tahoma', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+          alignment: { horizontal: c === 0 ? 'left' : 'right', vertical: 'center', wrapText: true },
+          border: {
+            top: { style: 'thin', color: { rgb: '1E293B' } },
+            bottom: { style: 'medium', color: { rgb: '1E293B' } },
+            left: { style: 'thin', color: { rgb: c === 0 ? '1E293B' : 'E2E8F0' } },
+            right: { style: 'thin', color: { rgb: c === headers.length - 1 ? '1E293B' : 'E2E8F0' } }
+          }
+        }
+      });
     });
 
-    const avgOee = rowCount > 0 ? sumOee / rowCount : 92.45;
-    const avgPerf = rowCount > 0 ? sumPerf / rowCount : 93.80;
-    const avgMe = rowCount > 0 ? sumMe / rowCount : 100.00;
-    const avgQual = rowCount > 0 ? sumQual / rowCount : 99.05;
+    // Data rows starting at Row 3
+    const rowHeights: XLSX.RowInfo[] = [
+      { hpt: 28 },
+      { hpt: 22 },
+      { hpt: 26 }
+    ];
 
-    // Total / Average row
-    exportRows.push({
-      'Operator / Machine': 'Total / Average',
-      'OEE %': `${avgOee.toFixed(2)}%`,
-      'Perf %': `${avgPerf.toFixed(2)}%`,
-      'Speed Std.': '34.67',
-      'Speed Set': '45.00',
-      'Speed Act.': '39.40',
-      'Target (kg)': Math.round(totalTarget),
-      'Actual (kg)': Math.round(totalAction),
-      'Good (kg)': Math.round(totalGood),
-      'Reject (kg)': Math.round(totalReject),
-      'ME %': `${avgMe.toFixed(2)}%`,
-      'Quality %': `${avgQual.toFixed(2)}%`,
-      'Plan Time': totalPlanTime,
-      'Run Time': totalRunTime,
-      'BD (Min)': totalBd
+    let zebraIdx = 0;
+    rowsToExport.forEach((item, idx) => {
+      const r = 3 + idx;
+      const isOperator = item.kind === 'operator';
+      const isTotal = item.kind === 'total';
+      const isMachineOnly = item.kind === 'machineOnly';
+
+      if (isOperator) zebraIdx = 0;
+      else zebraIdx++;
+
+      const rowBg = isTotal
+        ? '1D4ED8'
+        : isOperator
+          ? 'EFF6FF'
+          : zebraIdx % 2 === 1
+            ? 'FFFFFF'
+            : 'F8FAFC';
+
+      const textColor = isTotal ? 'FFFFFF' : isOperator ? '1E3A8A' : '334155';
+      const isBold = isTotal || isOperator || isMachineOnly;
+      const rowBorder = isTotal ? totalRowBorder : isOperator ? operatorRowBorder : thinSlateBorder;
+
+      const baseTextStyle = {
+        fill: { fgColor: { rgb: rowBg } },
+        font: { name: 'Tahoma', sz: 10, bold: isBold, color: { rgb: textColor } },
+        alignment: { horizontal: 'left', vertical: 'center' },
+        border: rowBorder
+      };
+
+      const baseNumStyle = {
+        fill: { fgColor: { rgb: rowBg } },
+        font: { name: 'Tahoma', sz: 10, bold: isBold, color: { rgb: textColor } },
+        alignment: { horizontal: 'right', vertical: 'center' },
+        border: rowBorder
+      };
+
+      setCell(r, 0, { t: 's', v: item.label, s: baseTextStyle });
+      setCell(r, 1, { t: 'n', v: item.oee / 100, z: '0.00%', s: getPctConditionCellStyle(item.oee, rowBorder) });
+      setCell(r, 2, { t: 'n', v: item.perf / 100, z: '0.00%', s: getPctConditionCellStyle(item.perf, rowBorder) });
+      setCell(r, 3, { t: 'n', v: Number(item.speedStd.toFixed(2)), z: '0.00', s: baseNumStyle });
+      setCell(r, 4, { t: 'n', v: Number(item.speedSet.toFixed(2)), z: '0.00', s: baseNumStyle });
+      setCell(r, 5, { t: 'n', v: Number(item.speedAct.toFixed(2)), z: '0.00', s: baseNumStyle });
+      setCell(r, 6, { t: 'n', v: Math.round(item.target), z: '#,##0', s: baseNumStyle });
+      setCell(r, 7, { t: 'n', v: Math.round(item.actual), z: '#,##0', s: baseNumStyle });
+      setCell(r, 8, { t: 'n', v: Math.round(item.good), z: '#,##0', s: baseNumStyle });
+      setCell(r, 9, { t: 'n', v: Math.round(item.reject), z: '#,##0', s: baseNumStyle });
+      setCell(r, 10, { t: 'n', v: item.me / 100, z: '0.00%', s: getPctConditionCellStyle(item.me, rowBorder) });
+      setCell(r, 11, { t: 'n', v: item.quality / 100, z: '0.00%', s: getPctConditionCellStyle(item.quality, rowBorder) });
+      setCell(r, 12, { t: 'n', v: Math.round(item.planTime), z: '#,##0', s: baseNumStyle });
+      setCell(r, 13, { t: 'n', v: Math.round(item.runTime), z: '#,##0', s: baseNumStyle });
+      setCell(r, 14, { t: 'n', v: Math.round(item.bd), z: '#,##0', s: baseNumStyle });
+
+      rowHeights.push({ hpt: isTotal ? 24 : isOperator ? 22 : 20 });
     });
 
-    const ws = XLSX.utils.json_to_sheet(exportRows);
+    const lastRowIdx = 2 + rowsToExport.length;
+    ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: lastRowIdx, c: headers.length - 1 } });
+    ws['!merges'] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: headers.length - 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: headers.length - 1 } }
+    ];
+    ws['!cols'] = [
+      { wch: 30 },
+      { wch: 11 },
+      { wch: 11 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 13 },
+      { wch: 13 },
+      { wch: 13 },
+      { wch: 12 },
+      { wch: 11 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 12 },
+      { wch: 11 }
+    ];
+    ws['!rows'] = rowHeights;
+
+    if (rowsToExport.length > 1) {
+      ws['!autofilter'] = {
+        ref: XLSX.utils.encode_range({ s: { r: 2, c: 0 }, e: { r: lastRowIdx - 1, c: headers.length - 1 } })
+      };
+    }
+
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "DashboardPerformance");
     XLSX.writeFile(wb, `OEE_Dashboard_Report_${new Date().toISOString().slice(0, 10)}.xlsx`);
