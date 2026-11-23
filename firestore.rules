@@ -1,59 +1,175 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
+
     function isValidId(id) {
       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOptString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isOptNumber(val) {
+      return val == null || val is number;
+    }
+
+    function isOptBool(val) {
+      return val == null || val is bool;
+    }
+
     function isValidOeeRecord(data) {
       return data.keys().hasAll(['id', 'machine', 'datetime', 'operator']) &&
-             data.keys().hasOnly(['id', 'machine', 'datetime', 'reportDate', 'shift', 'shiftType', 'operator', 'speed', 'speedStd', 'speedSet', 'targetKg', 'actualKg', 'goodKg', 'rejectKg', 'breakdownMin', 'notes', 'createdAt']) &&
-             data.id is string && data.id.size() <= 64 &&
-             data.machine is string && data.machine.size() <= 100 &&
-             data.datetime is string && data.datetime.size() <= 64 &&
-             data.operator is string && data.operator.size() <= 100;
-    }
-
-    function isValidSealTempRecord(data) {
-      return data.keys().hasAll(['id', 'machine', 'datetime', 'operator']) &&
-             data.keys().hasOnly(['id', 'machine', 'datetime', 'reportDate', 'shift', 'shiftType', 'operator', 'tempFront', 'tempBack', 'tempMid', 'lot', 'teflon', 'packSealTop', 'packSealMid', 'packSealBot', 'hole', 'notes', 'createdAt']) &&
-             data.id is string && data.id.size() <= 64 &&
-             data.machine is string && data.machine.size() <= 100 &&
-             data.datetime is string && data.datetime.size() <= 64 &&
-             data.operator is string && data.operator.size() <= 100;
-    }
-
-    function isValidFilmRollRecord(data) {
-      return data.keys().hasAll(['id', 'machine', 'datetime', 'operator', 'supplier']) &&
-             data.keys().hasOnly(['id', 'machine', 'datetime', 'filmDate', 'shift', 'shiftType', 'operator', 'supplier', 'changeTime', 'tagPhoto', 'createdAt']) &&
+             data.keys().hasOnly([
+               'id', 'machine', 'datetime', 'reportDate', 'shift', 'shiftType', 'operator',
+               'speed', 'speedStd', 'speedSet', 'targetKg', 'actualKg', 'goodKg', 'rejectKg',
+               'breakdownMin', 'notes', 'createdAt', 'backedUpToSheet', 'backedUpAt'
+             ]) &&
              data.id is string && data.id.size() <= 64 &&
              data.machine is string && data.machine.size() <= 100 &&
              data.datetime is string && data.datetime.size() <= 64 &&
              data.operator is string && data.operator.size() <= 100 &&
-             data.supplier is string && data.supplier.size() <= 50;
+             isOptString(data.get('reportDate', null), 32) &&
+             isOptString(data.get('shift', null), 10) &&
+             isOptString(data.get('shiftType', null), 10) &&
+             isOptNumber(data.get('speed', null)) &&
+             isOptNumber(data.get('speedStd', null)) &&
+             isOptNumber(data.get('speedSet', null)) &&
+             isOptNumber(data.get('targetKg', null)) &&
+             isOptNumber(data.get('actualKg', null)) &&
+             isOptNumber(data.get('goodKg', null)) &&
+             isOptNumber(data.get('rejectKg', null)) &&
+             isOptNumber(data.get('breakdownMin', null)) &&
+             isOptString(data.get('notes', null), 500) &&
+             isOptString(data.get('createdAt', null), 64) &&
+             isOptBool(data.get('backedUpToSheet', null)) &&
+             isOptString(data.get('backedUpAt', null), 64);
+    }
+
+    function isValidSealTempRecord(data) {
+      return data.keys().hasAll(['id', 'machine', 'datetime', 'operator']) &&
+             data.keys().hasOnly([
+               'id', 'machine', 'datetime', 'reportDate', 'shift', 'shiftType', 'operator',
+               'speed', 'tempFront', 'tempFrontMin', 'tempFrontMax',
+               'tempBack', 'tempBackMin', 'tempBackMax',
+               'tempMid', 'tempMidMin', 'tempMidMax',
+               'timeFrontBack', 'timeFrontBackMin', 'timeFrontBackMax',
+               'timeMid', 'timeMidMin', 'timeMidMax',
+               'lot', 'teflon', 'packSealTop', 'packSealMid', 'packSealBot', 'hole',
+               'notes', 'createdAt', 'backedUpToSheet', 'backedUpAt'
+             ]) &&
+             data.id is string && data.id.size() <= 64 &&
+             data.machine is string && data.machine.size() <= 100 &&
+             data.datetime is string && data.datetime.size() <= 64 &&
+             data.operator is string && data.operator.size() <= 100 &&
+             isOptString(data.get('reportDate', null), 32) &&
+             isOptString(data.get('shift', null), 10) &&
+             isOptString(data.get('shiftType', null), 10) &&
+             isOptNumber(data.get('speed', null)) &&
+             isOptNumber(data.get('tempFront', null)) &&
+             isOptNumber(data.get('tempFrontMin', null)) &&
+             isOptNumber(data.get('tempFrontMax', null)) &&
+             isOptNumber(data.get('tempBack', null)) &&
+             isOptNumber(data.get('tempBackMin', null)) &&
+             isOptNumber(data.get('tempBackMax', null)) &&
+             isOptNumber(data.get('tempMid', null)) &&
+             isOptNumber(data.get('tempMidMin', null)) &&
+             isOptNumber(data.get('tempMidMax', null)) &&
+             isOptString(data.get('timeFrontBack', null), 64) &&
+             isOptNumber(data.get('timeFrontBackMin', null)) &&
+             isOptNumber(data.get('timeFrontBackMax', null)) &&
+             isOptString(data.get('timeMid', null), 64) &&
+             isOptNumber(data.get('timeMidMin', null)) &&
+             isOptNumber(data.get('timeMidMax', null)) &&
+             isOptString(data.get('lot', null), 50) &&
+             isOptString(data.get('teflon', null), 50) &&
+             isOptString(data.get('packSealTop', null), 50) &&
+             isOptString(data.get('packSealMid', null), 50) &&
+             isOptString(data.get('packSealBot', null), 50) &&
+             isOptString(data.get('hole', null), 50) &&
+             isOptString(data.get('notes', null), 500) &&
+             isOptString(data.get('createdAt', null), 64) &&
+             isOptBool(data.get('backedUpToSheet', null)) &&
+             isOptString(data.get('backedUpAt', null), 64);
+    }
+
+    function isValidFilmRollRecord(data) {
+      return data.keys().hasAll(['id', 'machine', 'datetime', 'operator', 'supplier']) &&
+             data.keys().hasOnly([
+               'id', 'machine', 'datetime', 'filmDate', 'shift', 'shiftType',
+               'operator', 'supplier', 'changeTime', 'tagPhoto',
+               'createdAt', 'backedUpToSheet', 'backedUpAt'
+             ]) &&
+             data.id is string && data.id.size() <= 64 &&
+             data.machine is string && data.machine.size() <= 100 &&
+             data.datetime is string && data.datetime.size() <= 64 &&
+             data.operator is string && data.operator.size() <= 100 &&
+             data.supplier is string && data.supplier.size() <= 50 &&
+             isOptString(data.get('filmDate', null), 32) &&
+             isOptString(data.get('shift', null), 10) &&
+             isOptString(data.get('shiftType', null), 10) &&
+             isOptString(data.get('changeTime', null), 32) &&
+             (data.get('tagPhoto', null) == null || (data.tagPhoto is string && data.tagPhoto.size() <= 900000)) &&
+             isOptString(data.get('createdAt', null), 64) &&
+             isOptBool(data.get('backedUpToSheet', null)) &&
+             isOptString(data.get('backedUpAt', null), 64);
+    }
+
+    function isValidSystemBackupState(data) {
+      return data.keys().hasAll(['lastBackupDate', 'lastBackupAt']) &&
+             data.keys().hasOnly(['lastBackupDate', 'lastBackupAt', 'backedUpCount', 'status']) &&
+             data.lastBackupDate is string && data.lastBackupDate.size() <= 32 &&
+             data.lastBackupAt is string && data.lastBackupAt.size() <= 64 &&
+             isOptNumber(data.get('backedUpCount', null)) &&
+             isOptString(data.get('status', null), 64);
     }
 
     match /{document=**} {
       allow read, write: if false;
     }
 
+    match /test/connection {
+      allow read: if true;
+    }
+
     match /oee_records/{recordId} {
       allow read: if true;
-      allow create, update: if isValidId(recordId) && isValidOeeRecord(request.resource.data);
+      allow create: if isValidId(recordId) && isValidOeeRecord(incoming());
+      allow update: if isValidId(recordId) &&
+                       isValidOeeRecord(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['backedUpToSheet', 'backedUpAt']);
       allow delete: if true;
     }
 
     match /seal_temp_records/{recordId} {
       allow read: if true;
-      allow create, update: if isValidId(recordId) && isValidSealTempRecord(request.resource.data);
+      allow create: if isValidId(recordId) && isValidSealTempRecord(incoming());
+      allow update: if isValidId(recordId) &&
+                       isValidSealTempRecord(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['backedUpToSheet', 'backedUpAt']);
       allow delete: if true;
     }
 
     match /film_roll_records/{recordId} {
       allow read: if true;
-      allow create, update: if isValidId(recordId) && isValidFilmRollRecord(request.resource.data);
+      allow create: if isValidId(recordId) && isValidFilmRollRecord(incoming());
+      allow update: if isValidId(recordId) &&
+                       isValidFilmRollRecord(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['backedUpToSheet', 'backedUpAt']);
       allow delete: if true;
+    }
+
+    match /system_state/{stateId} {
+      allow read: if true;
+      allow create, update: if isValidId(stateId) && isValidSystemBackupState(incoming());
     }
   }
 }

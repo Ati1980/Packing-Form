@@ -14,13 +14,22 @@ import {
   Cpu, Layers, Zap, Activity, Wrench, Shield, CheckSquare,
   ClipboardList, ShieldAlert, Award, Camera, ImagePlus,
   SlidersHorizontal, Minus, Plus, CalendarClock, Flame,
-  History, Inbox, AlertTriangle, MessageSquare
+  History, Inbox, AlertTriangle, MessageSquare, Copy
 } from 'lucide-react';
 import Chart from 'chart.js/auto';
 import * as XLSX from 'xlsx';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { Machine, InspectionRecord } from './types';
-import { DatabaseService } from './services/database';
+import {
+  DatabaseService,
+  normalizeDriveImageUrl,
+  extractGoogleDriveFileId,
+  SEAL_QUARTERS,
+  SealQuarter,
+  getSealQuarterInfoForDate,
+  getSealQuarterSheetName
+} from './services/database';
+import { TPM_QUARTERLY_APPS_SCRIPT } from './services/sealAppsScript';
 
 const MACHINES: (Machine & { icon: any; badgeColor: string })[] = [
   { id: 1, name: 'เครื่องบรรจุ 1Kg No.1', color: '#ef4444', icon: Cpu, badgeColor: 'bg-red-50 text-red-600 border-red-200' },
@@ -68,6 +77,7 @@ const INSPECTORS = [
 ];
 
 const pad = (n: number) => String(n).padStart(2, '0');
+const FILTER_YEARS = Array.from({ length: 11 }, (_, i) => 2026 + i);
 const stripCommas = (val: string) => val.replace(/,/g, '');
 const parseFormattedNumber = (val: string): number => {
   const clean = stripCommas(val).trim();
@@ -130,6 +140,43 @@ const formatDDMMYYYY = (dtStr?: string) => {
   const d = new Date(dtStr);
   if (isNaN(d.getTime())) return dtStr;
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const compressImageDataUrl = (dataUrl: string, maxDim = 1024, maxBytes = 750000): Promise<string> => {
+  return new Promise((resolve) => {
+    if (!dataUrl || !dataUrl.startsWith('data:image/') || dataUrl.length <= maxBytes) {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      let width = img.width || maxDim;
+      let height = img.height || maxDim;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        resolve(dataUrl.slice(0, maxBytes));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, width, height);
+      let quality = 0.82;
+      let out = canvas.toDataURL('image/jpeg', quality);
+      while (out.length > maxBytes && quality > 0.35) {
+        quality -= 0.12;
+        out = canvas.toDataURL('image/jpeg', quality);
+      }
+      resolve(out);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 };
 
 const SpeedometerGauge = ({ value, label, color, subLabel, cardBg }: { value: number; label: string; color: string; subLabel: string; cardBg: string }) => {
@@ -408,6 +455,21 @@ const renderPctBadge = (pct: number) => {
   );
 };
 
+const LiveClock = () => {
+  const [text, setText] = useState<string>(() => {
+    const d = new Date();
+    return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  });
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const d = new Date();
+      setText(`${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{text}</>;
+};
+
 export default function App() {
   const [currentView, setCurrentView] = useState<'form' | 'oee' | 'film' | 'dashboard'>('form');
   const [formSubTab, setFormSubTab] = useState<'form' | 'history'>('form');
@@ -415,24 +477,15 @@ export default function App() {
   const [filmSubTab, setFilmSubTab] = useState<'form' | 'history'>('form');
   const [dashSubTab, setDashSubTab] = useState<'machine' | 'overall'>('machine');
   const [selectedMachine, setSelectedMachine] = useState<number>(1);
-  const [records, setRecords] = useState<InspectionRecord[]>([]);
-  const [sealTempRecords, setSealTempRecords] = useState<InspectionRecord[]>([]);
+  const [records, setRecords] = useState<InspectionRecord[]>(() => DatabaseService.getLocalRecords());
+  const [sealTempRecords, setSealTempRecords] = useState<InspectionRecord[]>(() => DatabaseService.getLocalSealTempRecords());
   const [isSyncingSheets, setIsSyncingSheets] = useState<boolean>(false);
-
-  useEffect(() => {
-    DatabaseService.fetchSealTempRecords().then(data => {
-      if (data && data.length > 0) {
-        setSealTempRecords(data);
-      }
-    });
-    DatabaseService.fetchFilmRollRecords().then(data => {
-      if (data && data.length > 0) {
-        setFilmRecords(data);
-      }
-    });
-  }, []);
-  const [clockString, setClockString] = useState<string>('');
-  const [currentISO, setCurrentISO] = useState<string>(new Date().toISOString());
+  const [previewFilmPhoto, setPreviewFilmPhoto] = useState<{ url: string; title: string } | null>(null);
+  const [sealVisibleCount, setSealVisibleCount] = useState<number>(24);
+  const [oeeVisibleCount, setOeeVisibleCount] = useState<number>(24);
+  const [filmVisibleCount, setFilmVisibleCount] = useState<number>(24);
+  const [backupState, setBackupState] = useState<{ lastBackupDate: string; lastBackupAt: string; backedUpCount?: number } | null>(null);
+  const [isBackingUpToSheet, setIsBackingUpToSheet] = useState<boolean>(false);
 
   // Film Roll States
   const [filmMachine, setFilmMachine] = useState<number>(1);
@@ -450,7 +503,7 @@ export default function App() {
   const [filmThickness, setFilmThickness] = useState<string>('');
   const [filmWidth, setFilmWidth] = useState<string>('');
   const [filmStatus, setFilmStatus] = useState<string>('pass');
-  const [filmRecords, setFilmRecords] = useState<any[]>([]);
+  const [filmRecords, setFilmRecords] = useState<any[]>(() => DatabaseService.getLocalFilmRollRecords());
   const filmCameraInputRef = useRef<HTMLInputElement | null>(null);
   const filmGalleryInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -483,16 +536,21 @@ export default function App() {
     setShowCameraModal(false);
   };
 
-  const captureSnapshot = () => {
+  const captureSnapshot = async () => {
     if (videoRef.current) {
       const video = videoRef.current;
+      const srcW = video.videoWidth || 1280;
+      const srcH = video.videoHeight || 720;
+      const maxDim = 1024;
+      const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 720;
+      canvas.width = Math.max(1, Math.round(srcW * scale));
+      canvas.height = Math.max(1, Math.round(srcH * scale));
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+        const rawUrl = canvas.toDataURL('image/jpeg', 0.82);
+        const dataUrl = await compressImageDataUrl(rawUrl, 1024, 750000);
         setFilmTagPhoto(dataUrl);
         showToast('ถ่ายภาพป้าย Tag สำเร็จ ✔');
       }
@@ -509,8 +567,9 @@ export default function App() {
         return;
       }
       const reader = new FileReader();
-      reader.onloadend = () => {
-        setFilmTagPhoto(reader.result as string);
+      reader.onloadend = async () => {
+        const compressed = await compressImageDataUrl(reader.result as string, 1024, 750000);
+        setFilmTagPhoto(compressed);
         showToast('แนบรูปป้าย tag ม้วนฟิล์มเรียบร้อย ✔');
       };
       reader.readAsDataURL(file);
@@ -663,18 +722,26 @@ export default function App() {
   const [filterMachine, setFilterMachine] = useState<string>('all');
 
   // Seal Temp History Filters
-  const [sealFilterDate, setSealFilterDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [sealFilterYear, setSealFilterYear] = useState<string>('all');
+  const [sealFilterQuarter, setSealFilterQuarter] = useState<string>('all');
+  const [sealFilterDate, setSealFilterDate] = useState<string>('');
   const [sealFilterMachine, setSealFilterMachine] = useState<string>('all');
   const [sealFilterShift, setSealFilterShift] = useState<string>('all');
   const [sealFilterOperator, setSealFilterOperator] = useState<string>('all');
+  const [showSealQuarterModal, setShowSealQuarterModal] = useState<boolean>(false);
+  const [sealQuarterModalYear, setSealQuarterModalYear] = useState<number>(() => new Date().getFullYear());
+  const [copiedSealScript, setCopiedSealScript] = useState<boolean>(false);
+  const [isArchivingSealSheets, setIsArchivingSealSheets] = useState<boolean>(false);
 
   // OEE History Filters
+  const [oeeFilterYear, setOeeFilterYear] = useState<string>('all');
   const [oeeFilterDate, setOeeFilterDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [oeeFilterMachine, setOeeFilterMachine] = useState<string>('all');
   const [oeeFilterShift, setOeeFilterShift] = useState<string>('all');
   const [oeeFilterOperator, setOeeFilterOperator] = useState<string>('all');
 
   // Film Roll History Filters
+  const [filmHistFilterYear, setFilmHistFilterYear] = useState<string>('all');
   const [filmHistFilterDate, setFilmHistFilterDate] = useState<string>('');
   const [filmHistFilterMachine, setFilmHistFilterMachine] = useState<string>('all');
   const [filmHistFilterShift, setFilmHistFilterShift] = useState<string>('all');
@@ -756,24 +823,58 @@ export default function App() {
     };
   }, [targetNavKey, mobileTargetNavKey]);
 
-  // Clock effect
+  // Real-time Firebase listeners + initial Sheet history hydration + daily 00:00 Google Sheet backup scheduler
   useEffect(() => {
-    const updateClock = () => {
-      const d = new Date();
-      setCurrentISO(d.toISOString());
-      setClockString(`${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`);
-    };
-    updateClock();
-    const timer = setInterval(updateClock, 1000);
-    return () => clearInterval(timer);
-  }, []);
+    let active = true;
 
-  // Initial records fetch
-  useEffect(() => {
-    setRecords(DatabaseService.getLocalRecords());
-    DatabaseService.fetchRecords().then(res => {
-      setRecords(res.data);
+    const unsubOee = DatabaseService.subscribeOeeRecords((fsRecs) => {
+      if (!active) return;
+      setRecords(prev => DatabaseService.mergeOeeRecords(prev, fsRecs));
     });
+    const unsubSeal = DatabaseService.subscribeSealTempRecords((fsRecs) => {
+      if (!active) return;
+      setSealTempRecords(prev => DatabaseService.mergeSealTempRecords(prev, fsRecs));
+    });
+    const unsubFilm = DatabaseService.subscribeFilmRollRecords((fsRecs) => {
+      if (!active) return;
+      setFilmRecords(prev => DatabaseService.mergeFilmRollRecords(prev, fsRecs));
+    });
+    const unsubBackupState = DatabaseService.subscribeBackupState((state) => {
+      if (!active) return;
+      setBackupState(state);
+    });
+    const stopScheduler = DatabaseService.startMidnightBackupScheduler((res) => {
+      if (!active) return;
+      if (res.backedUpCount > 0) {
+        showToast(`สำรองข้อมูลลง Google Sheet เที่ยงคืนสำเร็จ (${res.backedUpCount} รายการ)`);
+      }
+    });
+
+    Promise.allSettled([
+      DatabaseService.fetchRecords(),
+      DatabaseService.fetchSealTempRecords(),
+      DatabaseService.fetchFilmRollRecords()
+    ]).then(([oeeRes, sealRes, filmRes]) => {
+      if (!active) return;
+      if (oeeRes.status === 'fulfilled' && oeeRes.value?.data) {
+        setRecords(oeeRes.value.data);
+      }
+      if (sealRes.status === 'fulfilled' && sealRes.value && sealRes.value.length > 0) {
+        setSealTempRecords(sealRes.value);
+      }
+      if (filmRes.status === 'fulfilled' && filmRes.value && filmRes.value.length > 0) {
+        setFilmRecords(filmRes.value);
+      }
+    });
+
+    return () => {
+      active = false;
+      unsubOee();
+      unsubSeal();
+      unsubFilm();
+      unsubBackupState();
+      stopScheduler();
+    };
   }, []);
 
   // Apply machine defaults when selectedMachine or no1Group changes
@@ -801,16 +902,91 @@ export default function App() {
     if (isSyncingSheets) return;
     setIsSyncingSheets(true);
     try {
-      const res = await DatabaseService.syncAllFromSheets();
-      setRecords(res.oee);
-      setSealTempRecords(res.sealTemp);
-      setFilmRecords(res.filmRoll);
-      showToast(`ดึงข้อมูลจาก Google Sheet แล้ว (OEE ${res.oee.length} / ตรวจเช็ค ${res.sealTemp.length} / ฟิล์ม ${res.filmRoll.length})`);
+      const [oeeRes, sealTemp, filmRoll] = await Promise.all([
+        DatabaseService.fetchRecords(true),
+        DatabaseService.fetchSealTempRecords({
+          year: sealFilterYear === 'all' ? 'all' : Number(sealFilterYear),
+          quarter: sealFilterQuarter as SealQuarter | 'all'
+        }),
+        DatabaseService.fetchFilmRollRecords()
+      ]);
+      setRecords(oeeRes.data);
+      setSealTempRecords(sealTemp);
+      setFilmRecords(filmRoll);
+      showToast(`ดึงข้อมูลจาก Google Sheet แล้ว (OEE ${oeeRes.data.length} / ตรวจเช็ค ${sealTemp.length} / ฟิล์ม ${filmRoll.length})`);
     } catch (err) {
       console.warn('Sync from Google Sheets failed:', err);
       showToast('ไม่สามารถดึงข้อมูลจาก Google Sheet ได้');
     } finally {
       setIsSyncingSheets(false);
+    }
+  };
+
+  const handleSealQuarterFilterChange = async (nextYear: string, nextQuarter: string) => {
+    setSealFilterYear(nextYear);
+    setSealFilterQuarter(nextQuarter);
+    setSealVisibleCount(24);
+    if (nextYear === 'all' && nextQuarter === 'all') return;
+    setIsSyncingSheets(true);
+    try {
+      const updated = await DatabaseService.fetchSealTempRecords({
+        year: nextYear === 'all' ? 'all' : Number(nextYear),
+        quarter: nextQuarter as SealQuarter | 'all'
+      });
+      if (updated && updated.length > 0) {
+        setSealTempRecords(updated);
+      }
+    } catch (err) {
+      console.warn('Quarter sheet fetch error:', err);
+    } finally {
+      setIsSyncingSheets(false);
+    }
+  };
+
+  const handleRunSealQuarterlyArchive = async () => {
+    if (isArchivingSealSheets) return;
+    setIsArchivingSealSheets(true);
+    try {
+      const res = await DatabaseService.archiveSealTempQuarterly(false);
+      if (res.requested) {
+        showToast('ส่งคำสั่งสร้างชีตและ Archive 4 ไตรมาสไปยัง Google Sheet แล้ว');
+        setTimeout(() => {
+          handleSyncFromGoogleSheets();
+        }, 2000);
+      } else {
+        showToast('ไม่สามารถส่งคำสั่งได้ กรุณาตรวจสอบ Apps Script');
+      }
+    } finally {
+      setIsArchivingSealSheets(false);
+    }
+  };
+
+  const handleCopySealAppsScript = async () => {
+    try {
+      await navigator.clipboard.writeText(TPM_QUARTERLY_APPS_SCRIPT);
+      setCopiedSealScript(true);
+      showToast('คัดลอกโค้ด Google Apps Script (แยก 4 ไตรมาส/ปี) แล้ว');
+      setTimeout(() => setCopiedSealScript(false), 3000);
+    } catch {
+      showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณาคัดลอกในช่องโค้ด');
+    }
+  };
+
+  const handleManualBackupToSheets = async () => {
+    if (isBackingUpToSheet) return;
+    setIsBackingUpToSheet(true);
+    try {
+      const res = await DatabaseService.backupPendingToSheets({ onlyIfNewDay: false, includeToday: true });
+      if (res.backedUpCount > 0) {
+        showToast(`สำรองข้อมูลลง Google Sheet สำเร็จ ${res.backedUpCount} รายการ ✔`);
+      } else {
+        showToast('ไม่มีรายการค้างรอสำรองลง Google Sheet แล้ว');
+      }
+    } catch (err) {
+      console.warn('Manual backup to sheet failed:', err);
+      showToast('เกิดข้อผิดพลาดในการสำรองข้อมูลลง Google Sheet');
+    } finally {
+      setIsBackingUpToSheet(false);
     }
   };
 
@@ -868,7 +1044,7 @@ export default function App() {
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       recordType: 'oee',
       machine: m.name,
-      datetime: currentISO,
+      datetime: new Date().toISOString(),
       shift,
       shiftType,
       operator,
@@ -914,7 +1090,7 @@ export default function App() {
     setRecords(updated);
     DatabaseService.setLocalRecords(updated);
 
-    setModalDesc(`บันทึกข้อมูล OEE ของ ${m.name} ลง Sheet OEE_logs เรียบร้อยแล้ว`);
+    setModalDesc(`บันทึกข้อมูล OEE ของ ${m.name} ลง Firebase (Real-time) เรียบร้อยแล้ว และกำลังส่งเข้า Google Sheet อัตโนมัติใน ~5–10 วินาที`);
     setShowModal(true);
 
     setTargetKg('');
@@ -927,10 +1103,10 @@ export default function App() {
     setNotes('');
 
     try {
-      await DatabaseService.submitRecord(newRec, "OEE_logs");
-      showToast('ซิงค์ข้อมูล OEE ลง Google Sheet (OEE_logs) สำเร็จ ✔');
+      await DatabaseService.submitRecord(newRec);
+      showToast('บันทึกข้อมูล OEE ลง Firebase สำเร็จ (ซิงค์เข้า Sheet ~5 วินาที) ✔');
     } catch {
-      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
+      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
     }
   };
 
@@ -954,7 +1130,7 @@ export default function App() {
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
       recordType: 'sealTemp',
       machine: m.name,
-      datetime: currentISO,
+      datetime: new Date().toISOString(),
       shift,
       shiftType,
       operator,
@@ -997,8 +1173,9 @@ export default function App() {
     const updated = [newRec, ...records];
     setRecords(updated);
     DatabaseService.setLocalRecords(updated);
+    setSealTempRecords(prev => [newRec, ...prev]);
 
-    setModalDesc(`บันทึกข้อมูล ${m.name} และซิงค์เรียบร้อยแล้ว`);
+    setModalDesc(`บันทึกข้อมูล ${m.name} ลง Firebase (Real-time) เรียบร้อยแล้ว และกำลังส่งเข้า Google Sheet อัตโนมัติใน ~5–10 วินาที`);
     setShowModal(true);
 
     // Reset inputs
@@ -1016,14 +1193,11 @@ export default function App() {
     setBreakdownMin('0');
     setNotes('');
 
-    const updatedSeal = [newRec, ...sealTempRecords];
-    setSealTempRecords(updatedSeal);
-
     try {
       await DatabaseService.submitSealTempRecord(newRec);
-      showToast('ซิงค์ข้อมูลลง Google Sheet (TPM_Logs) สำเร็จ ✔');
+      showToast('บันทึกข้อมูลลง Firebase สำเร็จ (ซิงค์เข้า Sheet ~5 วินาที) ✔');
     } catch {
-      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
+      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
     }
   };
 
@@ -1483,7 +1657,7 @@ export default function App() {
                   <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100/90 border border-slate-200/80 shadow-inner">
                     <Clock className="w-3.5 h-3.5 text-blue-600" />
                     <span className="font-mono text-xs font-semibold text-slate-700 tracking-tight">
-                      {clockString}
+                      <LiveClock />
                     </span>
                   </div>
 
@@ -1563,8 +1737,15 @@ export default function App() {
                   </div>
 
                   {formSubTab === 'history' && (() => {
+                    const availableYears = FILTER_YEARS;
+
                     const filteredSeal = recentSealLogs.filter(r => {
                       const recDate = r.reportDate || r.datetime || '';
+                      if (sealFilterYear !== 'all' || sealFilterQuarter !== 'all') {
+                        const qInfo = getSealQuarterInfoForDate(recDate);
+                        if (sealFilterYear !== 'all' && String(qInfo.year) !== sealFilterYear) return false;
+                        if (sealFilterQuarter !== 'all' && qInfo.quarter !== sealFilterQuarter) return false;
+                      }
                       if (sealFilterDate && !matchesDateFilter(recDate, sealFilterDate)) return false;
                       if (sealFilterMachine !== 'all' && r.machine !== sealFilterMachine) return false;
                       if (sealFilterShift !== 'all' && r.shift !== sealFilterShift) return false;
@@ -1588,7 +1769,7 @@ export default function App() {
                             <ListCheck className="w-5 h-5 text-blue-600" />
                             <span>ประวัติบันทึก Seal Temp (Temperature & Check Sheet)</span>
                           </h3>
-                          <p className="text-xs text-slate-500">รายการประวัติการตรวจสอบอุณหภูมิฮีตเตอร์และซีลความร้อน</p>
+                          <p className="text-xs text-slate-500">รองรับชีตแยก 4 ไตรมาส/ปี (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec)</p>
                         </div>
                         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                           <button
@@ -1611,7 +1792,34 @@ export default function App() {
                       </div>
 
                       {/* Filter Bar for Seal Temp History */}
-                      <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-4 gap-2.5`}>
+                      <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5`}>
+                        <div>
+                          <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+                          <select
+                            value={sealFilterYear}
+                            onChange={e => handleSealQuarterFilterChange(e.target.value, sealFilterQuarter)}
+                            className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+                          >
+                            <option value="all">All (ทุกปี)</option>
+                            {availableYears.map(y => (
+                              <option key={y} value={String(y)}>{y}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-black text-slate-600 block mb-1">📂 ชีตไตรมาส (4/ปี)</label>
+                          <select
+                            value={sealFilterQuarter}
+                            onChange={e => handleSealQuarterFilterChange(sealFilterYear, e.target.value)}
+                            className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+                          >
+                            <option value="all">All (ทุกไตรมาส)</option>
+                            <option value="Jan-Mar">Q1: Jan-Mar (ม.ค.-มี.ค.)</option>
+                            <option value="Apr-Jun">Q2: Apr-Jun (เม.ย.-มิ.ย.)</option>
+                            <option value="Jul-Sep">Q3: Jul-Sep (ก.ค.-ก.ย.)</option>
+                            <option value="Oct-Dec">Q4: Oct-Dec (ต.ค.-ธ.ค.)</option>
+                          </select>
+                        </div>
                         <div>
                           <div className="flex items-center justify-between mb-1">
                             <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
@@ -1671,16 +1879,19 @@ export default function App() {
                         </div>
                       </div>
 
-                      {(sealFilterDate || sealFilterMachine !== 'all' || sealFilterShift !== 'all' || sealFilterOperator !== 'all') && (
+                      {(sealFilterYear !== 'all' || sealFilterQuarter !== 'all' || sealFilterDate || sealFilterMachine !== 'all' || sealFilterShift !== 'all' || sealFilterOperator !== 'all') && (
                         <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl text-xs text-blue-800 font-bold">
                           <span>กำลังกรองข้อมูล (Matched: {filteredSeal.length})</span>
                           <button
                             type="button"
                             onClick={() => {
+                              setSealFilterYear('all');
+                              setSealFilterQuarter('all');
                               setSealFilterDate('');
                               setSealFilterMachine('all');
                               setSealFilterShift('all');
                               setSealFilterOperator('all');
+                              setSealVisibleCount(24);
                             }}
                             className="text-rose-600 hover:underline font-black"
                           >
@@ -1698,15 +1909,16 @@ export default function App() {
                           <p className="text-xs text-slate-500">ลองปรับตัวกรอง หรือกรอกพารามิเตอร์ในแท็บ "บันทึกข้อมูล"</p>
                         </div>
                       ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {filteredSeal.map((r) => {
-                            const m = MACHINES.find(item => item.name === r.machine) || { id: 1, name: r.machine, color: '#3b82f6' };
-                            const ok = recordOk(r);
-                            return (
-                              <article
-                                key={r.id || Math.random()}
-                                className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-5 space-y-3 transition-all hover:shadow-lg ${cardBg}`}
-                              >
+                        <div className="space-y-4">
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            {filteredSeal.slice(0, sealVisibleCount).map((r, idx) => {
+                              const m = MACHINES.find(item => item.name === r.machine) || { id: 1, name: r.machine, color: '#3b82f6' };
+                              const ok = recordOk(r);
+                              return (
+                                <article
+                                  key={r.id || `seal-${idx}`}
+                                  className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-5 space-y-3 transition-all hover:shadow-lg ${cardBg}`}
+                                >
                                 <div className="flex items-start justify-between gap-2 flex-wrap">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span
@@ -1804,6 +2016,25 @@ export default function App() {
                               </article>
                             );
                           })}
+                          </div>
+                          {filteredSeal.length > sealVisibleCount && (
+                            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                              <button
+                                type="button"
+                                onClick={() => setSealVisibleCount(c => c + 30)}
+                                className="px-5 py-2.5 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-md transition"
+                              >
+                                แสดงเพิ่มอีก 30 รายการ (แสดง {Math.min(sealVisibleCount, filteredSeal.length)} / {filteredSeal.length})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setSealVisibleCount(filteredSeal.length)}
+                                className="px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-black shadow-xs transition"
+                              >
+                                แสดงทั้งหมด ({filteredSeal.length})
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </section>
@@ -2965,6 +3196,10 @@ export default function App() {
                   const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
                   const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? r.datetime ?? '';
 
+                  if (oeeFilterYear !== 'all') {
+                    const y = getSealQuarterInfoForDate(reportDateVal || r.datetime).year;
+                    if (String(y) !== oeeFilterYear) return false;
+                  }
                   if (oeeFilterDate && !matchesDateFilter(reportDateVal, oeeFilterDate)) return false;
                   if (oeeFilterMachine !== 'all' && machineName !== oeeFilterMachine) return false;
                   if (oeeFilterShift !== 'all' && shiftVal !== oeeFilterShift) return false;
@@ -3003,7 +3238,27 @@ export default function App() {
                     </div>
 
                     {/* Filter Bar for OEE History */}
-                    <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-4 gap-2.5`}>
+                    <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5`}>
+                      <div>
+                        <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+                        <select
+                          value={oeeFilterYear}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setOeeFilterYear(val);
+                            setOeeVisibleCount(24);
+                            if (val !== 'all' && oeeFilterDate && !oeeFilterDate.startsWith(val)) {
+                              setOeeFilterDate('');
+                            }
+                          }}
+                          className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+                        >
+                          <option value="all">All (ทุกปี)</option>
+                          {FILTER_YEARS.map(y => (
+                            <option key={y} value={String(y)}>{y}</option>
+                          ))}
+                        </select>
+                      </div>
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
@@ -3063,12 +3318,13 @@ export default function App() {
                       </div>
                     </div>
 
-                    {(oeeFilterDate || oeeFilterMachine !== 'all' || oeeFilterShift !== 'all' || oeeFilterOperator !== 'all') && (
+                    {(oeeFilterYear !== 'all' || oeeFilterDate || oeeFilterMachine !== 'all' || oeeFilterShift !== 'all' || oeeFilterOperator !== 'all') && (
                       <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl text-xs text-blue-800 font-bold">
                         <span>กำลังกรองข้อมูล (Matched: {oeeList.length})</span>
                         <button
                           type="button"
                           onClick={() => {
+                            setOeeFilterYear('all');
                             setOeeFilterDate('');
                             setOeeFilterMachine('all');
                             setOeeFilterShift('all');
@@ -3087,34 +3343,35 @@ export default function App() {
                         <h3 className="text-base font-black text-slate-900 font-display">ไม่พบประวัติ OEE ตามเงื่อนไขที่เลือก</h3>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        {oeeList.map(item => {
-                          const r = item as any;
-                          const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
-                          const m = MACHINES.find(item => item.name === machineName) || { color: '#3b82f6', name: machineName };
-                          const shiftVal = r.shift ?? 'A';
-                          const shiftTypeVal = r.shiftType ?? r['shift duration type'] ?? '8h';
-                          const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
-                          const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? (r.datetime ? formatDDMMYYYY(r.datetime) : '-');
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {oeeList.slice(0, oeeVisibleCount).map((item, idx) => {
+                            const r = item as any;
+                            const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
+                            const m = MACHINES.find(item => item.name === machineName) || { color: '#3b82f6', name: machineName };
+                            const shiftVal = r.shift ?? 'A';
+                            const shiftTypeVal = r.shiftType ?? r['shift duration type'] ?? '8h';
+                            const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
+                            const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? (r.datetime ? formatDDMMYYYY(r.datetime) : '-');
 
-                          const planTimeVal = Number(r.planTime ?? (shiftTypeVal === '12h' ? 720 : 480));
-                          const bdVal = Number(r.breakdownMin ?? r.bd ?? 0);
-                          const runTimeVal = Number(r.runTime ?? Math.max(0, planTimeVal - bdVal));
-                          const speedStdVal = Number(r.speedStd ?? 34.67);
-                          const speedSetVal = Number(r.speedSet ?? 45.00);
-                          const speedActVal = Number(r.speed ?? r.speedActual ?? 42.00);
-                          const goodVal = Number(r.goodKg ?? r.good ?? 12500);
-                          const rejectVal = Number(r.rejectKg ?? r.reject ?? 0);
-                          const actualVal = Number(r.actualKg ?? r.actual ?? (goodVal + rejectVal));
-                          const targetVal = Number(r.targetKg ?? r.target ?? 15000);
+                            const planTimeVal = Number(r.planTime ?? (shiftTypeVal === '12h' ? 720 : 480));
+                            const bdVal = Number(r.breakdownMin ?? r.bd ?? 0);
+                            const runTimeVal = Number(r.runTime ?? Math.max(0, planTimeVal - bdVal));
+                            const speedStdVal = Number(r.speedStd ?? 34.67);
+                            const speedSetVal = Number(r.speedSet ?? 45.00);
+                            const speedActVal = Number(r.speed ?? r.speedActual ?? 42.00);
+                            const goodVal = Number(r.goodKg ?? r.good ?? 12500);
+                            const rejectVal = Number(r.rejectKg ?? r.reject ?? 0);
+                            const actualVal = Number(r.actualKg ?? r.actual ?? (goodVal + rejectVal));
+                            const targetVal = Number(r.targetKg ?? r.target ?? 15000);
 
-                          const mePct = Number(r['%ME'] ?? (planTimeVal > 0 ? (runTimeVal / planTimeVal) * 100 : 100));
-                          const perfPct = Number(r['%Perf'] ?? (speedSetVal > 0 ? (speedActVal / speedSetVal) * 100 : 100));
-                          const qualPct = Number(r['%Quality'] ?? (actualVal > 0 ? (goodVal / actualVal) * 100 : 100));
-                          const oeePct = Number(r['%OEE'] ?? ((mePct * perfPct * qualPct) / 10000));
+                            const mePct = Number(r['%ME'] ?? (planTimeVal > 0 ? (runTimeVal / planTimeVal) * 100 : 100));
+                            const perfPct = Number(r['%Perf'] ?? (speedSetVal > 0 ? (speedActVal / speedSetVal) * 100 : 100));
+                            const qualPct = Number(r['%Quality'] ?? (actualVal > 0 ? (goodVal / actualVal) * 100 : 100));
+                            const oeePct = Number(r['%OEE'] ?? ((mePct * perfPct * qualPct) / 10000));
 
-                          return (
-                            <div key={r.id || Math.random()} className={`backdrop-blur-xl border rounded-3xl p-4 shadow-glass ${cardBg} space-y-2.5`}>
+                            return (
+                              <div key={r.id || `oee-${idx}`} className={`backdrop-blur-xl border rounded-3xl p-4 shadow-glass ${cardBg} space-y-2.5`}>
                               <div className="flex items-center justify-between border-b pb-2 border-slate-100">
                                 <div className="flex items-center gap-2">
                                   <span className="w-3 h-3 rounded-full" style={{ backgroundColor: m.color }}></span>
@@ -3184,6 +3441,25 @@ export default function App() {
                             </div>
                           );
                         })}
+                        </div>
+                        {oeeList.length > oeeVisibleCount && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setOeeVisibleCount(c => c + 30)}
+                              className="px-5 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md transition"
+                            >
+                              แสดงเพิ่มอีก 30 รายการ (แสดง {Math.min(oeeVisibleCount, oeeList.length)} / {oeeList.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setOeeVisibleCount(oeeList.length)}
+                              className="px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-black shadow-xs transition"
+                            >
+                              แสดงทั้งหมด ({oeeList.length})
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>
@@ -3532,12 +3808,13 @@ export default function App() {
                         };
                         setFilmRecords([newFilmRec, ...filmRecords]);
                         setFilmTagPhoto(null);
-                        showToast('บันทึกตรวจสอบม้วนฟิล์มและซิงค์สำเร็จ ✔');
+                        showToast('บันทึกตรวจสอบม้วนฟิล์มลง Firebase สำเร็จ (ซิงค์เข้า Sheet ~5 วินาที) ✔');
 
                         try {
                           await DatabaseService.submitFilmRollRecord(newFilmRec);
                         } catch (err) {
-                          console.warn("Failed to sync film roll record to Google Sheet:", err);
+                          console.warn("Failed to save film roll record to Firebase:", err);
+                          showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
                         }
                       }}
                       className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
@@ -3551,6 +3828,10 @@ export default function App() {
 
               {filmSubTab === 'history' && (() => {
                 const filteredFilmRecs = filmRecords.filter(fr => {
+                  if (filmHistFilterYear !== 'all') {
+                    const y = getSealQuarterInfoForDate(fr.filmDate || fr.datetime).year;
+                    if (String(y) !== filmHistFilterYear) return false;
+                  }
                   if (filmHistFilterDate && fr.filmDate && !matchesDateFilter(fr.filmDate, filmHistFilterDate) && !fr.datetime?.startsWith(filmHistFilterDate)) return false;
                   if (filmHistFilterMachine !== 'all' && fr.machine !== filmHistFilterMachine) return false;
                   if (filmHistFilterShift !== 'all' && fr.shift !== filmHistFilterShift) return false;
@@ -3581,7 +3862,27 @@ export default function App() {
                     </div>
 
                     {/* Filter Bar for Film Roll History */}
-                    <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-5 gap-2.5`}>
+                    <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5`}>
+                      <div>
+                        <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+                        <select
+                          value={filmHistFilterYear}
+                          onChange={e => {
+                            const val = e.target.value;
+                            setFilmHistFilterYear(val);
+                            setFilmVisibleCount(24);
+                            if (val !== 'all' && filmHistFilterDate && !filmHistFilterDate.startsWith(val)) {
+                              setFilmHistFilterDate('');
+                            }
+                          }}
+                          className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+                        >
+                          <option value="all">All (ทุกปี)</option>
+                          {FILTER_YEARS.map(y => (
+                            <option key={y} value={String(y)}>{y}</option>
+                          ))}
+                        </select>
+                      </div>
                       <div>
                         <div className="flex items-center justify-between mb-1">
                           <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
@@ -3653,12 +3954,13 @@ export default function App() {
                       </div>
                     </div>
 
-                    {(filmHistFilterDate || filmHistFilterMachine !== 'all' || filmHistFilterShift !== 'all' || filmHistFilterOperator !== 'all' || filmHistFilterSupplier !== 'all') && (
+                    {(filmHistFilterYear !== 'all' || filmHistFilterDate || filmHistFilterMachine !== 'all' || filmHistFilterShift !== 'all' || filmHistFilterOperator !== 'all' || filmHistFilterSupplier !== 'all') && (
                       <div className="flex items-center justify-between bg-purple-50 border border-purple-200 px-3 py-1.5 rounded-xl text-xs text-purple-900 font-bold">
                         <span>กำลังกรองข้อมูล (Matched: {filteredFilmRecs.length})</span>
                         <button
                           type="button"
                           onClick={() => {
+                            setFilmHistFilterYear('all');
                             setFilmHistFilterDate('');
                             setFilmHistFilterMachine('all');
                             setFilmHistFilterShift('all');
@@ -3678,8 +3980,9 @@ export default function App() {
                         <h3 className="text-base font-black text-slate-900 font-display">ไม่พบประวัติม้วนฟิล์มตามเงื่อนไขการกรอง</h3>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                        {filteredFilmRecs.map(fr => (
+                      <div className="space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                          {filteredFilmRecs.slice(0, filmVisibleCount).map(fr => (
                           <div key={fr.id} className={`backdrop-blur-xl border rounded-3xl p-4 shadow-glass ${cardBg} flex items-center justify-between gap-3`}>
                             <div className="space-y-1.5">
                               <div className="flex items-center gap-2 flex-wrap">
@@ -3694,13 +3997,68 @@ export default function App() {
                                 👤 ผู้บันทึก: {fr.operator}
                               </div>
                             </div>
-                            {fr.tagPhoto && (
-                              <div className="w-16 h-16 rounded-xl overflow-hidden border border-purple-300 shrink-0 bg-white shadow-sm">
-                                <img src={fr.tagPhoto} alt="Film Roll Tag" className="w-full h-full object-cover" />
-                              </div>
-                            )}
+                            {fr.tagPhoto && (() => {
+                              const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
+                              const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
+                              return (
+                                <div
+                                  onClick={() => setPreviewFilmPhoto({
+                                    url: resolvedSrc,
+                                    title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`
+                                  })}
+                                  title="คลิกเพื่อดูรูปขนาดใหญ่"
+                                  className="w-16 h-16 rounded-xl overflow-hidden border border-purple-300 shrink-0 bg-purple-50 shadow-sm cursor-pointer hover:ring-2 hover:ring-purple-400 transition relative flex items-center justify-center"
+                                >
+                                  <img
+                                    src={resolvedSrc}
+                                    alt="Film Roll Tag"
+                                    referrerPolicy="no-referrer"
+                                    loading="lazy"
+                                    onError={(e) => {
+                                      const img = e.currentTarget;
+                                      const step = img.dataset.fallbackStep || '0';
+                                      if (driveId && step === '0') {
+                                        img.dataset.fallbackStep = '1';
+                                        img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
+                                      } else if (driveId && step === '1') {
+                                        img.dataset.fallbackStep = '2';
+                                        img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
+                                      } else {
+                                        img.style.display = 'none';
+                                        const fallbackEl = img.nextElementSibling as HTMLElement | null;
+                                        if (fallbackEl) fallbackEl.style.display = 'flex';
+                                      }
+                                    }}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <div style={{ display: 'none' }} className="w-full h-full items-center justify-center flex-col gap-0.5 text-purple-400 bg-purple-50 p-1 text-center">
+                                    <Camera className="w-5 h-5" />
+                                    <span className="text-[8px] font-bold leading-tight">ดูรูปไม่ได้</span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
                         ))}
+                        </div>
+                        {filteredFilmRecs.length > filmVisibleCount && (
+                          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setFilmVisibleCount(c => c + 30)}
+                              className="px-5 py-2.5 rounded-2xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black shadow-md transition"
+                            >
+                              แสดงเพิ่มอีก 30 รายการ (แสดง {Math.min(filmVisibleCount, filteredFilmRecs.length)} / {filteredFilmRecs.length})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setFilmVisibleCount(filteredFilmRecs.length)}
+                              className="px-4 py-2.5 rounded-2xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-black shadow-xs transition"
+                            >
+                              แสดงทั้งหมด ({filteredFilmRecs.length})
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </section>
@@ -4304,7 +4662,186 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* Film Roll Photo Preview Modal */}
+      <AnimatePresence>
+        {previewFilmPhoto && (
+          <div
+            onClick={() => setPreviewFilmPhoto(null)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.9, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.9, opacity: 0 }}
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white rounded-3xl p-4 max-w-lg w-full shadow-2xl space-y-3 border border-slate-200"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-black text-slate-800 truncate">{previewFilmPhoto.title}</h4>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFilmPhoto(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                >
+                  ปิด ✕
+                </button>
+              </div>
+              <div className="rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center max-h-[70vh]">
+                <img
+                  src={previewFilmPhoto.url}
+                  alt="Film Roll Tag Preview"
+                  referrerPolicy="no-referrer"
+                  className="max-w-full max-h-[68vh] object-contain"
+                />
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
+
+
+      {/* Quarterly Archive Sheet Setup Modal */}
+      <AnimatePresence>
+        {showSealQuarterModal && (
+          <div
+            onClick={() => setShowSealQuarterModal(false)}
+            className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ scale: 0.92, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              exit={{ scale: 0.92, opacity: 0 }}
+              onClick={e => e.stopPropagation()}
+              className="border rounded-3xl p-5 sm:p-6 max-w-2xl w-full shadow-2xl space-y-4 bg-white border-slate-200 text-slate-900 max-h-[88vh] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between border-b border-slate-200 pb-3 gap-2">
+                <div>
+                  <h3 className="text-base font-black font-display flex items-center gap-2 text-slate-900">
+                    <Layers className="w-5 h-5 text-indigo-600" />
+                    <span>จัดการชีตแยก 4 ไตรมาส / ปี (TPM_Logs)</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    แยกจัดเก็บข้อมูลออกเป็น 4 ชีตต่อปี เพื่อลดขนาดไฟล์และโหลดประวัติได้รวดเร็วตลอดปี
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowSealQuarterModal(false)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                >
+                  ปิด ✕
+                </button>
+              </div>
+
+              <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="text-xs font-black text-slate-700">โครงสร้างชีตประจำปี</span>
+                  <div className="flex items-center gap-1.5">
+                    {[sealQuarterModalYear - 1, sealQuarterModalYear, sealQuarterModalYear + 1].map(y => (
+                      <button
+                        key={y}
+                        type="button"
+                        onClick={() => setSealQuarterModalYear(y)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-black transition ${
+                          y === sealQuarterModalYear
+                            ? 'bg-indigo-600 text-white shadow-xs'
+                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {y}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {SEAL_QUARTERS.map((q, idx) => {
+                    const sheetTab = getSealQuarterSheetName(sealQuarterModalYear, q);
+                    const thaiMonths = ['ม.ค. – มี.ค.', 'เม.ย. – มิ.ย.', 'ก.ค. – ก.ย.', 'ต.ค. – ธ.ค.'][idx];
+                    const autoDates = [`1/1/${sealQuarterModalYear}`, `1/4/${sealQuarterModalYear}`, `1/7/${sealQuarterModalYear}`, `1/10/${sealQuarterModalYear}`][idx];
+                    return (
+                      <div key={q} className="bg-white border border-slate-200 rounded-xl p-2.5 flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-xs font-black text-indigo-700 font-mono">{sheetTab}</div>
+                          <div className="text-[11px] text-slate-500 font-semibold">ไตรมาส {idx + 1} ({thaiMonths}) • สร้างอัตโนมัติ {autoDates}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowSealQuarterModal(false);
+                            handleSealQuarterFilterChange(String(sealQuarterModalYear), q);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-black border border-indigo-200"
+                        >
+                          เปิดดู
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5 text-xs">
+                  <div className="font-black text-emerald-950">ซิงค์ Firebase → Google Sheet (~5–10 วินาที + เก็บตก 00:00 น.)</div>
+                  <div className="text-[11px] font-semibold text-emerald-800">
+                    รอส่งเข้า Sheet ตอนนี้: {[...records, ...sealTempRecords, ...filmRecords].filter((r: any) => r && r._docId && r.backedUpToSheet !== true).length} รายการ
+                    {backupState?.lastBackupDate ? ` • รอบล่าสุด: ${backupState.lastBackupDate}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleManualBackupToSheets}
+                  disabled={isBackingUpToSheet}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-1.5 shadow-sm disabled:opacity-60 transition shrink-0"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${isBackingUpToSheet ? 'animate-spin' : ''}`} />
+                  {isBackingUpToSheet ? 'กำลังสำรอง...' : 'Backup ลง Sheet ทันที'}
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleRunSealQuarterlyArchive}
+                  disabled={isArchivingSealSheets}
+                  className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-2 shadow-sm disabled:opacity-60 transition"
+                >
+                  <RotateCw className={`w-4 h-4 ${isArchivingSealSheets ? 'animate-spin' : ''}`} />
+                  {isArchivingSealSheets ? 'กำลังสั่ง Archive...' : 'สั่งสร้างชีต & Archive ทันที'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopySealAppsScript}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black flex items-center gap-2 shadow-sm transition"
+                >
+                  {copiedSealScript ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                  {copiedSealScript ? 'คัดลอกโค้ดแล้ว ✔' : 'คัดลอกโค้ด Google Apps Script'}
+                </button>
+              </div>
+
+              <div className="bg-blue-50/70 border border-blue-200 rounded-2xl p-3.5 text-xs text-slate-700 space-y-1.5">
+                <div className="font-black text-blue-900">วิธีเปิดสร้างชีตอัตโนมัติทุกวันที่ 1/1, 1/4, 1/7, 1/10 (ทำครั้งเดียว):</div>
+                <ol className="list-decimal list-inside space-y-1 text-[11px] font-semibold">
+                  <li>เปิดไฟล์ Google Sheet (TPM_Logs) → เมนู <b>Extensions (ส่วนขยาย)</b> → <b>Apps Script</b></li>
+                  <li>กดปุ่ม <b>คัดลอกโค้ด Google Apps Script</b> ด้านบน แล้ววางแทนที่โค้ดเดิมและกดบันทึก (Save)</li>
+                  <li>เลือก <code className="bg-white px-1.5 py-0.5 rounded border border-blue-200 font-mono">archiveTPMLogsQuarterly</code> แล้วกด <b>Run</b> เพื่อแยกข้อมูลเดิมลงชีตไตรมาสทันที</li>
+                  <li>เลือก <code className="bg-white px-1.5 py-0.5 rounded border border-blue-200 font-mono">setupQuarterlyTriggers</code> แล้วกด <b>Run</b> (และ Deploy Web App ใหม่) — ระบบจะสร้างชีตใหม่อัตโนมัติเวลา 00:00 น. ทุกวันที่ 1/1, 1/4, 1/7, 1/10 ของทุกปีครับ</li>
+                </ol>
+              </div>
+
+              <details className="border border-slate-200 rounded-2xl bg-slate-900 text-slate-100 p-3">
+                <summary className="cursor-pointer text-xs font-black text-slate-200 select-none">
+                  ดูโค้ด Google Apps Script (TPM_Quarterly_Archive.gs)
+                </summary>
+                <pre className="mt-2 text-[11px] font-mono overflow-x-auto max-h-56 leading-relaxed text-emerald-300 whitespace-pre">
+                  {TPM_QUARTERLY_APPS_SCRIPT}
+                </pre>
+              </details>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Specs & Limits Settings Modal */}
       <AnimatePresence>

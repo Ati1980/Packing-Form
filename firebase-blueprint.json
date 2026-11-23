@@ -13,12 +13,17 @@
         "shiftType": { "type": "string", "maxLength": 10 },
         "operator": { "type": "string", "maxLength": 100 },
         "speed": { "type": "number" },
+        "speedStd": { "type": "number" },
+        "speedSet": { "type": "number" },
         "targetKg": { "type": "number" },
         "actualKg": { "type": "number" },
         "goodKg": { "type": "number" },
         "rejectKg": { "type": "number" },
         "breakdownMin": { "type": "number" },
-        "notes": { "type": "string", "maxLength": 500 }
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "backedUpToSheet": { "type": "boolean" },
+        "backedUpAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "machine", "datetime", "operator"]
     },
@@ -34,16 +39,32 @@
         "shift": { "type": "string", "maxLength": 10 },
         "shiftType": { "type": "string", "maxLength": 10 },
         "operator": { "type": "string", "maxLength": 100 },
+        "speed": { "type": "number" },
         "tempFront": { "type": "number" },
+        "tempFrontMin": { "type": "number" },
+        "tempFrontMax": { "type": "number" },
         "tempBack": { "type": "number" },
+        "tempBackMin": { "type": "number" },
+        "tempBackMax": { "type": "number" },
         "tempMid": { "type": "number" },
+        "tempMidMin": { "type": "number" },
+        "tempMidMax": { "type": "number" },
+        "timeFrontBack": { "type": "string", "maxLength": 64 },
+        "timeFrontBackMin": { "type": "number" },
+        "timeFrontBackMax": { "type": "number" },
+        "timeMid": { "type": "string", "maxLength": 64 },
+        "timeMidMin": { "type": "number" },
+        "timeMidMax": { "type": "number" },
         "lot": { "type": "string", "maxLength": 50 },
         "teflon": { "type": "string", "maxLength": 50 },
         "packSealTop": { "type": "string", "maxLength": 50 },
         "packSealMid": { "type": "string", "maxLength": 50 },
         "packSealBot": { "type": "string", "maxLength": 50 },
         "hole": { "type": "string", "maxLength": 50 },
-        "notes": { "type": "string", "maxLength": 500 }
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "backedUpToSheet": { "type": "boolean" },
+        "backedUpAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "machine", "datetime", "operator"]
     },
@@ -61,9 +82,24 @@
         "operator": { "type": "string", "maxLength": 100 },
         "supplier": { "type": "string", "maxLength": 50 },
         "changeTime": { "type": "string", "maxLength": 32 },
-        "tagPhoto": { "type": "string" }
+        "tagPhoto": { "type": "string" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "backedUpToSheet": { "type": "boolean" },
+        "backedUpAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "machine", "datetime", "operator", "supplier"]
+    },
+    "SystemBackupState": {
+      "title": "System Daily Backup State",
+      "description": "Tracks once-daily midnight backup execution to Google Sheets",
+      "type": "object",
+      "properties": {
+        "lastBackupDate": { "type": "string", "maxLength": 32 },
+        "lastBackupAt": { "type": "string", "maxLength": 64 },
+        "backedUpCount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["lastBackupDate", "lastBackupAt"]
     }
   },
   "firestore": {
@@ -78,6 +114,10 @@
     "/film_roll_records/{recordId}": {
       "schema": "FilmRollRecord",
       "description": "Collection of Film Roll inspection records"
+    },
+    "/system_state/{stateId}": {
+      "schema": "SystemBackupState",
+      "description": "Daily midnight backup state coordinator"
     }
   }
 }

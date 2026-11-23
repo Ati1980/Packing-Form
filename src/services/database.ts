@@ -1,10 +1,82 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, getDocs, addDoc, query, orderBy } from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import {
+  getFirestore,
+  collection,
+  getDocs,
+  setDoc,
+  updateDoc,
+  getDoc,
+  getDocFromServer,
+  doc,
+  query,
+  onSnapshot,
+  Unsubscribe
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { InspectionRecord } from '../types';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+export async function testFirestoreConnection(): Promise<void> {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error("Please check your Firebase configuration.");
+    }
+  }
+}
+testFirestoreConnection();
 
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz0KDvCH2vcCtxvETw9XntJ4uFi1PyWOiaQAsSqA1iL3cpfuEuhgW8NyMO2Nbfbtsebog/exec";
 const SHEET_ID = "1iSGxeBQx-LB0tNycfWo_xBQ6JLk_Dp8AGif0HkiPXBI";
@@ -14,7 +86,100 @@ const CACHE_TIME_KEY = "am_records_last_sync";
 const CACHE_EXPIRY_MS = 5 * 60 * 1000;
 
 const SEAL_CACHE_KEY = "am_seal_temp_records";
+const SEAL_QUARTERLY_ACTIVE_KEY = "am_seal_quarterly_active";
+const SEAL_AUTO_ENSURED_KEY = "am_seal_auto_ensured_quarter";
 const FILM_CACHE_KEY = "am_film_roll_records";
+
+export type SealQuarter = 'Jan-Mar' | 'Apr-Jun' | 'Jul-Sep' | 'Oct-Dec';
+export const SEAL_QUARTERS: SealQuarter[] = ['Jan-Mar', 'Apr-Jun', 'Jul-Sep', 'Oct-Dec'];
+
+export const getSealQuarterFromMonth = (monthIndex0: number): SealQuarter => {
+  if (monthIndex0 < 3) return 'Jan-Mar';
+  if (monthIndex0 < 6) return 'Apr-Jun';
+  if (monthIndex0 < 9) return 'Jul-Sep';
+  return 'Oct-Dec';
+};
+
+export const getSealQuarterSheetName = (year: number, quarter: SealQuarter): string =>
+  `TPM_Logs_${year}_${quarter}`;
+
+export const getSealQuarterInfoForDate = (
+  dateInput?: string | Date
+): { year: number; quarter: SealQuarter; sheetName: string } => {
+  let year: number | null = null;
+  let month0: number | null = null;
+
+  if (dateInput instanceof Date && !isNaN(dateInput.getTime())) {
+    year = dateInput.getFullYear();
+    month0 = dateInput.getMonth();
+  } else if (typeof dateInput === 'string' && dateInput.trim()) {
+    const s = dateInput.trim();
+    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+      year = parseInt(iso[1], 10);
+      if (year > 2400) year -= 543;
+      month0 = Math.max(0, Math.min(11, parseInt(iso[2], 10) - 1));
+    } else {
+      const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (dmy) {
+        year = parseInt(dmy[3], 10);
+        if (year > 2400) year -= 543;
+        month0 = Math.max(0, Math.min(11, parseInt(dmy[2], 10) - 1));
+      } else {
+        const parsed = new Date(s);
+        if (!isNaN(parsed.getTime())) {
+          year = parsed.getFullYear();
+          month0 = parsed.getMonth();
+        }
+      }
+    }
+  }
+
+  if (year === null || month0 === null) {
+    const now = new Date();
+    year = now.getFullYear();
+    month0 = now.getMonth();
+  }
+
+  const quarter = getSealQuarterFromMonth(month0);
+  return {
+    year,
+    quarter,
+    sheetName: getSealQuarterSheetName(year, quarter)
+  };
+};
+
+export const extractGoogleDriveFileId = (url: string): string | null => {
+  if (!url || typeof url !== 'string') return null;
+  const trimmed = url.trim();
+  const match1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
+  if (match1) return match1[1];
+  const match2 = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (match2) return match2[1];
+  const match3 = trimmed.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
+  if (match3) return match3[1];
+  return null;
+};
+
+export const normalizeDriveImageUrl = (rawUrl: any): string | null => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  let trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const imgFormula = trimmed.match(/^=IMAGE\(["']([^"']+)["']/i);
+  if (imgFormula) trimmed = imgFormula[1].trim();
+  if (trimmed.startsWith('data:image/')) return trimmed;
+  const fileId = extractGoogleDriveFileId(trimmed);
+  if (fileId) {
+    return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
+  }
+  if (/^(\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)/.test(trimmed)) {
+    const mime = trimmed.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
+    return `data:${mime};base64,${trimmed}`;
+  }
+  return trimmed;
+};
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
 
 const parseGvizDate = (val: any): string | null => {
   if (typeof val !== 'string') return null;
@@ -26,54 +191,88 @@ const parseGvizDate = (val: any): string | null => {
   const hour = match[4] ? parseInt(match[4], 10) : 0;
   const min = match[5] ? parseInt(match[5], 10) : 0;
   const sec = match[6] ? parseInt(match[6], 10) : 0;
-  const d = new Date(year, month, day, hour, min, sec);
-  return isNaN(d.getTime()) ? null : d.toISOString();
+  if (year === 1899) {
+    return `${pad2(hour)}:${pad2(min)}`;
+  }
+  return `${year}-${pad2(month + 1)}-${pad2(day)}T${pad2(hour)}:${pad2(min)}:${pad2(sec)}`;
+};
+
+const normalizeTimeOnly = (val: any): string => {
+  if (!val) return '00:00';
+  const gviz = parseGvizDate(val);
+  if (gviz) {
+    if (/^\d{2}:\d{2}$/.test(gviz)) return gviz;
+    const m = gviz.match(/T(\d{2}:\d{2})/);
+    if (m) return m[1];
+  }
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    const hhmm = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (hhmm) return `${pad2(parseInt(hhmm[1], 10))}:${hhmm[2]}`;
+    if (trimmed.startsWith('1899-12-30T') || trimmed.startsWith('1899-12-29T')) {
+      const d = new Date(trimmed);
+      if (!isNaN(d.getTime())) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
+    const isoTime = trimmed.match(/T(\d{2}:\d{2})/);
+    if (isoTime) {
+      const d = new Date(trimmed);
+      if (!isNaN(d.getTime())) return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+    }
+  }
+  return String(val);
 };
 
 const normalizeDateTime = (val: any): string => {
   if (!val) return new Date().toISOString();
   const gvizIso = parseGvizDate(val);
-  if (gvizIso) return gvizIso;
+  if (gvizIso && !/^\d{2}:\d{2}$/.test(gvizIso)) return gvizIso;
   if (typeof val === 'string') {
     const trimmed = val.trim();
     const ddmmyyyy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?$/);
     if (ddmmyyyy) {
       let y = parseInt(ddmmyyyy[3], 10);
       if (y > 2400) y -= 543;
-      const m = parseInt(ddmmyyyy[2], 10) - 1;
+      const m = parseInt(ddmmyyyy[2], 10);
       const d = parseInt(ddmmyyyy[1], 10);
       const hh = ddmmyyyy[4] ? parseInt(ddmmyyyy[4], 10) : 0;
       const mm = ddmmyyyy[5] ? parseInt(ddmmyyyy[5], 10) : 0;
       const ss = ddmmyyyy[6] ? parseInt(ddmmyyyy[6], 10) : 0;
-      const dt = new Date(y, m, d, hh, mm, ss);
-      if (!isNaN(dt.getTime())) return dt.toISOString();
+      return `${y}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`;
     }
     const parsed = new Date(trimmed);
-    if (!isNaN(parsed.getTime())) return parsed.toISOString();
+    if (!isNaN(parsed.getTime())) return trimmed.includes('T') ? trimmed : parsed.toISOString();
   }
   return new Date().toISOString();
 };
 
 const normalizeReportDate = (val: any, fallbackIso?: string): string => {
   const gvizIso = parseGvizDate(val);
-  if (gvizIso) {
-    const d = new Date(gvizIso);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (gvizIso && /^\d{4}-\d{2}-\d{2}/.test(gvizIso)) {
+    return gvizIso.slice(0, 10);
   }
   if (typeof val === 'string') {
     const trimmed = val.trim();
-    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return trimmed.slice(0, 10);
+    if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) {
+      if (trimmed.endsWith('Z')) {
+        const d = new Date(trimmed);
+        if (!isNaN(d.getTime())) return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      }
+      return trimmed.slice(0, 10);
+    }
     const ddmmyyyy = trimmed.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
     if (ddmmyyyy) {
       let y = parseInt(ddmmyyyy[3], 10);
       if (y > 2400) y -= 543;
-      return `${y}-${String(parseInt(ddmmyyyy[2], 10)).padStart(2, '0')}-${String(parseInt(ddmmyyyy[1], 10)).padStart(2, '0')}`;
+      return `${y}-${pad2(parseInt(ddmmyyyy[2], 10))}-${pad2(parseInt(ddmmyyyy[1], 10))}`;
     }
   }
   if (fallbackIso) {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(fallbackIso)) {
+      return fallbackIso.slice(0, 10);
+    }
     const d = new Date(fallbackIso);
     if (!isNaN(d.getTime())) {
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
     }
   }
   return new Date().toISOString().slice(0, 10);
@@ -90,16 +289,41 @@ const parseNumeric = (val: any, fallback: number): number => {
 
 const pickField = (obj: any, keys: string[]): any => {
   if (!obj) return undefined;
-  for (const k of keys) {
-    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== '') return obj[k];
+  for (let i = 0; i < keys.length; i++) {
+    const val = obj[keys[i]];
+    if (val !== undefined && val !== null && val !== '') return val;
   }
-  const lowerMap = new Map<string, any>();
-  Object.keys(obj).forEach(k => lowerMap.set(k.trim().toLowerCase(), obj[k]));
-  for (const k of keys) {
-    const v = lowerMap.get(k.trim().toLowerCase());
-    if (v !== undefined && v !== null && v !== '') return v;
+  const objKeys = Object.keys(obj);
+  for (let i = 0; i < keys.length; i++) {
+    const targetLower = keys[i].trim().toLowerCase();
+    for (let j = 0; j < objKeys.length; j++) {
+      const ok = objKeys[j];
+      if (ok.trim().toLowerCase() === targetLower) {
+        const val = obj[ok];
+        if (val !== undefined && val !== null && val !== '') return val;
+      }
+    }
   }
   return undefined;
+};
+
+const fetchWithTimeout = async (url: string, options: RequestInit = {}, timeoutMs = 8000): Promise<Response> => {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const sortRecordsDesc = <T extends { datetime?: string }>(items: T[]): T[] => {
+  const decorated = items.map(item => ({
+    item,
+    ts: item.datetime ? (Date.parse(item.datetime) || 0) : 0
+  }));
+  decorated.sort((a, b) => b.ts - a.ts);
+  return decorated.map(d => d.item);
 };
 
 const makeDeterministicId = (prefix: string, idx: number, ...parts: any[]): string => {
@@ -112,6 +336,176 @@ const makeDeterministicId = (prefix: string, idx: number, ...parts: any[]): stri
 };
 
 const isLegacyRandomSheetId = (id: string): boolean => /^[a-z0-9]{6,8}$/.test(id);
+
+const safeDocId = (rawId: any, prefix: string): string => {
+  const cleaned = String(rawId || `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`)
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]/g, '_');
+  return (cleaned || `${prefix}_${Date.now()}`).slice(0, 64);
+};
+
+const getLocalTodayYYYYMMDD = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+};
+
+const evalNumRangeSimple = (val: number | null, min: number | null, max: number | null): string => {
+  if (val === null || min === null || max === null) return 'pass';
+  return val >= min && val <= max ? 'pass' : 'fail';
+};
+
+const evalStrRangeSimple = (valStr: string | null, min: number | null, max: number | null): string => {
+  if (!valStr || min === null || max === null) return 'pass';
+  const clean = valStr.trim();
+  if (clean.includes('-')) {
+    const parts = clean.split('-').map(p => parseFloat(p.trim()));
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+      return parts[0] >= min && parts[1] <= max ? 'pass' : 'fail';
+    }
+  } else {
+    const n = parseFloat(clean);
+    if (!isNaN(n)) return n >= min && n <= max ? 'pass' : 'fail';
+  }
+  return 'pass';
+};
+
+const mapFirestoreOeeDoc = (docSnap: any): InspectionRecord => {
+  const d = docSnap.data() as any;
+  return {
+    id: String(d.id || docSnap.id),
+    _docId: docSnap.id,
+    recordType: 'oee' as const,
+    machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
+    datetime: d.datetime || new Date().toISOString(),
+    reportDate: d.reportDate || normalizeReportDate(d.datetime),
+    shift: d.shift || 'A',
+    shiftType: d.shiftType || '8h',
+    operator: d.operator || '-',
+    speed: Number(d.speed || 0),
+    speedStd: Number(d.speedStd !== undefined && d.speedStd !== null ? d.speedStd : 34.67),
+    speedSet: Number(d.speedSet !== undefined && d.speedSet !== null ? d.speedSet : 45.00),
+    tempFront: null,
+    tempFrontMin: null,
+    tempFrontMax: null,
+    tfStatus: 'pass',
+    tempBack: null,
+    tempBackMin: null,
+    tempBackMax: null,
+    tbStatus: 'pass',
+    tempMid: null,
+    tempMidMin: null,
+    tempMidMax: null,
+    tmStatus: 'pass',
+    timeFrontBack: null,
+    timeFrontBackMin: null,
+    timeFrontBackMax: null,
+    timeFbStatus: 'pass',
+    timeMid: null,
+    timeMidMin: null,
+    timeMidMax: null,
+    timeMStatus: 'pass',
+    lot: 'pass',
+    teflon: 'pass',
+    packSealTop: 'pass',
+    packSealMid: 'pass',
+    packSealBot: 'pass',
+    hole: 'pass',
+    targetKg: Number(d.targetKg || 15000),
+    actualKg: Number(d.actualKg || 12500),
+    goodKg: Number(d.goodKg || 12500),
+    rejectKg: Number(d.rejectKg || 0),
+    breakdownMin: Number(d.breakdownMin || 0),
+    notes: d.notes || '',
+    backedUpToSheet: Boolean(d.backedUpToSheet),
+    backedUpAt: d.backedUpAt ?? null
+  };
+};
+
+const mapFirestoreSealDoc = (docSnap: any): InspectionRecord => {
+  const d = docSnap.data() as any;
+  const tf = d.tempFront !== undefined && d.tempFront !== null ? Number(d.tempFront) : null;
+  const tfMin = d.tempFrontMin !== undefined && d.tempFrontMin !== null ? Number(d.tempFrontMin) : 175;
+  const tfMax = d.tempFrontMax !== undefined && d.tempFrontMax !== null ? Number(d.tempFrontMax) : 210;
+  const tb = d.tempBack !== undefined && d.tempBack !== null ? Number(d.tempBack) : null;
+  const tbMin = d.tempBackMin !== undefined && d.tempBackMin !== null ? Number(d.tempBackMin) : 175;
+  const tbMax = d.tempBackMax !== undefined && d.tempBackMax !== null ? Number(d.tempBackMax) : 210;
+  const tm = d.tempMid !== undefined && d.tempMid !== null ? Number(d.tempMid) : null;
+  const tmMin = d.tempMidMin !== undefined && d.tempMidMin !== null ? Number(d.tempMidMin) : 175;
+  const tmMax = d.tempMidMax !== undefined && d.tempMidMax !== null ? Number(d.tempMidMax) : 210;
+  const tfb = d.timeFrontBack !== undefined && d.timeFrontBack !== null ? String(d.timeFrontBack) : null;
+  const tfbMin = d.timeFrontBackMin !== undefined && d.timeFrontBackMin !== null ? Number(d.timeFrontBackMin) : null;
+  const tfbMax = d.timeFrontBackMax !== undefined && d.timeFrontBackMax !== null ? Number(d.timeFrontBackMax) : null;
+  const tmid = d.timeMid !== undefined && d.timeMid !== null ? String(d.timeMid) : null;
+  const tmidMin = d.timeMidMin !== undefined && d.timeMidMin !== null ? Number(d.timeMidMin) : null;
+  const tmidMax = d.timeMidMax !== undefined && d.timeMidMax !== null ? Number(d.timeMidMax) : null;
+
+  return {
+    id: String(d.id || docSnap.id),
+    _docId: docSnap.id,
+    recordType: 'sealTemp' as const,
+    machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
+    datetime: d.datetime || new Date().toISOString(),
+    reportDate: d.reportDate || normalizeReportDate(d.datetime),
+    shift: d.shift || 'A',
+    shiftType: d.shiftType || '8h',
+    operator: d.operator || '-',
+    speed: Number(d.speed || 0),
+    tempFront: tf,
+    tempFrontMin: tfMin,
+    tempFrontMax: tfMax,
+    tfStatus: evalNumRangeSimple(tf, tfMin, tfMax),
+    tempBack: tb,
+    tempBackMin: tbMin,
+    tempBackMax: tbMax,
+    tbStatus: evalNumRangeSimple(tb, tbMin, tbMax),
+    tempMid: tm,
+    tempMidMin: tmMin,
+    tempMidMax: tmMax,
+    tmStatus: evalNumRangeSimple(tm, tmMin, tmMax),
+    timeFrontBack: tfb,
+    timeFrontBackMin: tfbMin,
+    timeFrontBackMax: tfbMax,
+    timeFbStatus: evalStrRangeSimple(tfb, tfbMin, tfbMax),
+    timeMid: tmid,
+    timeMidMin: tmidMin,
+    timeMidMax: tmidMax,
+    timeMStatus: evalStrRangeSimple(tmid, tmidMin, tmidMax),
+    lot: d.lot || 'pass',
+    teflon: d.teflon || 'pass',
+    packSealTop: d.packSealTop || 'pass',
+    packSealMid: d.packSealMid || 'pass',
+    packSealBot: d.packSealBot || 'pass',
+    hole: d.hole || 'pass',
+    targetKg: null,
+    actualKg: null,
+    goodKg: null,
+    rejectKg: null,
+    breakdownMin: 0,
+    notes: d.notes || '',
+    backedUpToSheet: Boolean(d.backedUpToSheet),
+    backedUpAt: d.backedUpAt ?? null
+  };
+};
+
+const mapFirestoreFilmDoc = (docSnap: any): any => {
+  const d = docSnap.data() as any;
+  return {
+    id: String(d.id || docSnap.id),
+    _docId: docSnap.id,
+    machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
+    operator: d.operator || '-',
+    shift: d.shift || 'A',
+    shiftType: d.shiftType || '8h',
+    supplier: d.supplier || 'TG',
+    filmDate: d.filmDate ? normalizeReportDate(d.filmDate, d.datetime) : normalizeReportDate(d.datetime),
+    changeTime: d.changeTime ? normalizeTimeOnly(d.changeTime) : '00:00',
+    tagPhoto: normalizeDriveImageUrl(d.tagPhoto),
+    rawTagPhoto: d.tagPhoto || '',
+    datetime: d.datetime || new Date().toISOString(),
+    backedUpToSheet: Boolean(d.backedUpToSheet),
+    backedUpAt: d.backedUpAt ?? null
+  };
+};
 
 export const DatabaseService = {
   getLocalRecords(): InspectionRecord[] {
@@ -128,8 +522,13 @@ export const DatabaseService = {
     try {
       localStorage.setItem(CACHE_KEY, JSON.stringify(records));
       localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-    } catch (e) {
-      console.warn("Storage quota exceeded or disabled:", e);
+    } catch {
+      try {
+        localStorage.setItem(CACHE_KEY, JSON.stringify(records.slice(0, 300)));
+        localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
+      } catch (e) {
+        console.warn("Storage quota exceeded or disabled:", e);
+      }
     }
   },
 
@@ -145,8 +544,12 @@ export const DatabaseService = {
   setLocalSealTempRecords(records: InspectionRecord[]) {
     try {
       localStorage.setItem(SEAL_CACHE_KEY, JSON.stringify(records));
-    } catch (e) {
-      console.warn("Seal temp cache save error:", e);
+    } catch {
+      try {
+        localStorage.setItem(SEAL_CACHE_KEY, JSON.stringify(records.slice(0, 300)));
+      } catch (e) {
+        console.warn("Seal temp cache save error:", e);
+      }
     }
   },
 
@@ -162,59 +565,75 @@ export const DatabaseService = {
   setLocalFilmRollRecords(records: any[]) {
     try {
       localStorage.setItem(FILM_CACHE_KEY, JSON.stringify(records));
-    } catch (e) {
-      console.warn("Film roll cache save error:", e);
+    } catch {
+      try {
+        localStorage.setItem(FILM_CACHE_KEY, JSON.stringify(records.slice(0, 300)));
+      } catch (e) {
+        console.warn("Film roll cache save error:", e);
+      }
     }
   },
 
-  async fetchGoogleSheetViaGViz(sheetId: string, sheetName?: string): Promise<any[]> {
+  async fetchGoogleSheetViaGVizWithMeta(sheetId: string, sheetName?: string): Promise<{ rows: any[]; sig: string | null }> {
     try {
       const sheetParam = sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : '';
       const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json${sheetParam}&_t=${Date.now()}`;
-      const res = await fetch(url);
-      if (!res.ok) return [];
+      const res = await fetchWithTimeout(url, {}, 8000);
+      if (!res.ok) return { rows: [], sig: null };
       const text = await res.text();
       const match = text.match(/google\.visualization\.Query\.setResponse\((.*)\);/s);
       if (match && match[1]) {
         const json = JSON.parse(match[1]);
-        if (json.status === 'error') return [];
+        if (json.status === 'error') return { rows: [], sig: null };
+        const sig = json.sig ? String(json.sig) : null;
         const cols = (json.table?.cols || []).map((c: any) => c ? (c.label || c.id || '') : '');
-        const rows = (json.table?.rows || []).map((row: any) => {
+        const colCount = cols.length;
+        const rawRows = json.table?.rows || [];
+        const rows = new Array(rawRows.length);
+        for (let rIdx = 0; rIdx < rawRows.length; rIdx++) {
+          const row = rawRows[rIdx];
           const obj: any = {};
-          if (row && row.c) {
-            row.c.forEach((cell: any, i: number) => {
+          const cells = row?.c;
+          if (cells) {
+            for (let i = 0; i < colCount; i++) {
+              const cell = cells[i];
               const colName = cols[i] || `col_${i}`;
               if (!cell) {
                 obj[colName] = null;
               } else {
                 const rawVal = cell.v !== undefined && cell.v !== null ? cell.v : cell.f;
-                const parsedDate = parseGvizDate(rawVal);
+                const parsedDate = typeof rawVal === 'string' && rawVal.startsWith('Date(') ? parseGvizDate(rawVal) : null;
                 obj[colName] = parsedDate || rawVal;
-                if (cell.f && parsedDate) {
+                if (cell.f) {
                   obj[`${colName}__formatted`] = cell.f;
                 }
               }
-            });
+            }
           }
-          return obj;
-        });
-        return rows;
+          rows[rIdx] = obj;
+        }
+        return { rows, sig };
       }
     } catch (e) {
       console.warn("GViz fetch error:", e);
     }
-    return [];
+    return { rows: [], sig: null };
+  },
+
+  async fetchGoogleSheetViaGViz(sheetId: string, sheetName?: string): Promise<any[]> {
+    const { rows } = await this.fetchGoogleSheetViaGVizWithMeta(sheetId, sheetName);
+    return rows;
   },
 
   async fetchViaAppsScript(gasUrl: string, sheetId: string, sheetName: string): Promise<any[]> {
     try {
       const requestUrl = `${gasUrl}?action=getAllRecords&sheetId=${encodeURIComponent(sheetId)}&sheetName=${encodeURIComponent(sheetName)}&_t=${Date.now()}`;
-      const res = await fetch(requestUrl, {
+      const res = await fetchWithTimeout(requestUrl, {
         method: "GET",
         mode: "cors",
         redirect: "follow",
         headers: { "Accept": "application/json" }
-      });
+      }, 5000);
       if (!res.ok) return [];
       const parsed = await res.json();
       if (Array.isArray(parsed)) return parsed;
@@ -232,65 +651,19 @@ export const DatabaseService = {
     let firestoreRecords: InspectionRecord[] = [];
     let sheetRecords: InspectionRecord[] = [];
 
-    try {
-      const q = query(collection(db, "oee_records"));
-      const snapshot = await getDocs(q);
-      if (!snapshot.empty) {
-        firestoreRecords = snapshot.docs.map(doc => {
-          const d = doc.data() as any;
-          return {
-            id: String(d.id || doc.id),
-            recordType: 'oee' as const,
-            machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
-            datetime: d.datetime || new Date().toISOString(),
-            reportDate: d.reportDate || normalizeReportDate(d.datetime),
-            shift: d.shift || 'A',
-            shiftType: d.shiftType || '8h',
-            operator: d.operator || '-',
-            speed: Number(d.speed || 0),
-            speedStd: Number(d.speedStd !== undefined && d.speedStd !== null ? d.speedStd : 34.67),
-            speedSet: Number(d.speedSet !== undefined && d.speedSet !== null ? d.speedSet : 45.00),
-            tempFront: null,
-            tempFrontMin: null,
-            tempFrontMax: null,
-            tfStatus: 'pass',
-            tempBack: null,
-            tempBackMin: null,
-            tempBackMax: null,
-            tbStatus: 'pass',
-            tempMid: null,
-            tempMidMin: null,
-            tempMidMax: null,
-            tmStatus: 'pass',
-            timeFrontBack: null,
-            timeFrontBackMin: null,
-            timeFrontBackMax: null,
-            timeFbStatus: 'pass',
-            timeMid: null,
-            timeMidMin: null,
-            timeMidMax: null,
-            timeMStatus: 'pass',
-            lot: 'pass',
-            teflon: 'pass',
-            packSealTop: 'pass',
-            packSealMid: 'pass',
-            packSealBot: 'pass',
-            hole: 'pass',
-            targetKg: Number(d.targetKg || 15000),
-            actualKg: Number(d.actualKg || 12500),
-            goodKg: Number(d.goodKg || 12500),
-            rejectKg: Number(d.rejectKg || 0),
-            breakdownMin: Number(d.breakdownMin || 0),
-            notes: d.notes || ''
-          };
-        });
-      }
-    } catch (fsErr) {
-      console.warn("Firestore fetch error:", fsErr);
+    const [fsResult, gvizResult] = await Promise.allSettled([
+      getDocs(query(collection(db, "oee_records"))),
+      this.fetchGoogleSheetViaGViz(SHEET_ID, SHEET_NAME)
+    ]);
+
+    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+      firestoreRecords = fsResult.value.docs.map(mapFirestoreOeeDoc);
+    } else if (fsResult.status === 'rejected') {
+      console.warn("Firestore fetch error:", fsResult.reason);
     }
 
     try {
-      let rawSheetRows = await this.fetchGoogleSheetViaGViz(SHEET_ID, SHEET_NAME);
+      let rawSheetRows = gvizResult.status === 'fulfilled' ? gvizResult.value : [];
       if (rawSheetRows.length === 0) {
         rawSheetRows = await this.fetchViaAppsScript(GAS_API_URL, SHEET_ID, SHEET_NAME);
       }
@@ -377,7 +750,13 @@ export const DatabaseService = {
     }
 
     const cleanedLocal = (forceRefresh || sheetRecords.length > 0 || firestoreRecords.length > 0)
-      ? localData.filter(r => r && r.id && !isLegacyRandomSheetId(String(r.id)))
+      ? localData.filter(r => {
+          if (!r || !r.id) return false;
+          const sid = String(r.id);
+          if (isLegacyRandomSheetId(sid)) return false;
+          if (sheetRecords.length > 0 && sid.startsWith('gs_')) return false;
+          return true;
+        })
       : localData;
 
     const map = new Map<string, InspectionRecord>();
@@ -396,9 +775,7 @@ export const DatabaseService = {
       }
     });
 
-    const combined = Array.from(map.values()).sort(
-      (a, b) => new Date(b.datetime).getTime() - new Date(a.datetime).getTime()
-    );
+    const combined = sortRecordsDesc(Array.from(map.values()));
 
     if (combined.length > 0) {
       this.setLocalRecords(combined);
@@ -408,38 +785,7 @@ export const DatabaseService = {
     return { data: localData, synced: false };
   },
 
-  async submitRecord(record: InspectionRecord, sheetName: string = "OEE_logs"): Promise<any> {
-    const current = this.getLocalRecords();
-    current.unshift(record);
-    this.setLocalRecords(current);
-
-    // Save to Firestore
-    try {
-      await addDoc(collection(db, "oee_records"), {
-        id: record.id,
-        machine: record.machine,
-        datetime: record.datetime,
-        reportDate: record.reportDate,
-        shift: record.shift,
-        shiftType: record.shiftType,
-        operator: record.operator,
-        speed: record.speed,
-        speedStd: record.speedStd !== undefined && record.speedStd !== null ? Number(record.speedStd) : 0,
-        speedSet: record.speedSet !== undefined && record.speedSet !== null ? Number(record.speedSet) : 0,
-        targetKg: record.targetKg,
-        actualKg: record.actualKg,
-        goodKg: record.goodKg,
-        rejectKg: record.rejectKg,
-        breakdownMin: record.breakdownMin,
-        notes: record.notes,
-        createdAt: new Date().toISOString()
-      });
-      console.log("🔥 Saved OEE record to Firestore successfully");
-    } catch (fsErr) {
-      console.warn("Failed to save OEE record to Firestore:", fsErr);
-    }
-
-    // Sync to Google Sheet as well (POST request with JSON payload for doPost handler)
+  async sendOeeToSheet(record: InspectionRecord, sheetName: string = "OEE_logs"): Promise<boolean> {
     const planTimeVal = record.shiftType === '12h' ? 720 : 480;
     const bdVal = record.breakdownMin || 0;
     const runTimeVal = Math.max(0, planTimeVal - bdVal);
@@ -454,7 +800,8 @@ export const DatabaseService = {
     const payload = {
       action: "saveRecord",
       sheetId: SHEET_ID,
-      sheetName: sheetName,
+      sheetName,
+      id: String(record.id),
       datetime: record.datetime || new Date().toISOString(),
       reportDate: record.reportDate || new Date().toISOString().slice(0, 10),
       machine: record.machine || "",
@@ -480,155 +827,343 @@ export const DatabaseService = {
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
+      return true;
     } catch (err) {
-      console.warn("Google Sheet sync warning:", err);
+      console.warn("Google Sheet OEE backup warning:", err);
+      return false;
     }
-
-    return { success: true };
   },
 
-  async fetchSealTempRecords(): Promise<InspectionRecord[]> {
+  scheduleSheetSync(
+    collectionName: string,
+    docId: string,
+    sendFn: () => Promise<boolean>,
+    delayMs = 5000
+  ): void {
+    const runSync = async () => {
+      const ok = await sendFn();
+      if (ok) {
+        try {
+          await updateDoc(doc(db, collectionName, docId), {
+            backedUpToSheet: true,
+            backedUpAt: new Date().toISOString()
+          });
+        } catch (err) {
+          console.warn(`Mark sheet sync failed (${collectionName}/${docId}):`, err);
+        }
+      } else if (typeof window !== 'undefined') {
+        window.addEventListener('online', () => {
+          setTimeout(() => { void runSync(); }, 2000);
+        }, { once: true });
+      }
+    };
+
+    setTimeout(() => {
+      void runSync();
+    }, delayMs);
+  },
+
+  async submitRecord(record: InspectionRecord): Promise<{ success: boolean; primary: 'firebase' }> {
+    const docId = safeDocId(record.id, 'oee');
+    const savedRec: InspectionRecord = {
+      ...record,
+      id: docId,
+      _docId: docId,
+      backedUpToSheet: false,
+      backedUpAt: null
+    };
+
+    const current = this.getLocalRecords();
+    current.unshift(savedRec);
+    this.setLocalRecords(current);
+
+    // Primary write to Firebase Firestore (real-time)
+    const path = `oee_records/${docId}`;
+    try {
+      await setDoc(doc(db, "oee_records", docId), {
+        id: docId,
+        machine: savedRec.machine,
+        datetime: savedRec.datetime,
+        reportDate: savedRec.reportDate || normalizeReportDate(savedRec.datetime),
+        shift: savedRec.shift,
+        shiftType: savedRec.shiftType,
+        operator: savedRec.operator,
+        speed: Number(savedRec.speed || 0),
+        speedStd: savedRec.speedStd !== undefined && savedRec.speedStd !== null ? Number(savedRec.speedStd) : 0,
+        speedSet: savedRec.speedSet !== undefined && savedRec.speedSet !== null ? Number(savedRec.speedSet) : 0,
+        targetKg: Number(savedRec.targetKg || 0),
+        actualKg: Number(savedRec.actualKg || 0),
+        goodKg: Number(savedRec.goodKg || 0),
+        rejectKg: Number(savedRec.rejectKg || 0),
+        breakdownMin: Number(savedRec.breakdownMin || 0),
+        notes: savedRec.notes || '',
+        createdAt: new Date().toISOString(),
+        backedUpToSheet: false,
+        backedUpAt: null
+      });
+    } catch (fsErr) {
+      if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
+        handleFirestoreError(fsErr, OperationType.CREATE, path);
+      }
+      console.warn("Saved OEE to local cache (Firebase pending):", fsErr);
+    }
+
+    // Background near-real-time sync to Google Sheet (~5-10s after Firebase)
+    this.scheduleSheetSync('oee_records', docId, () => this.sendOeeToSheet(savedRec), 5000);
+
+    return { success: true, primary: 'firebase' };
+  },
+
+  parseSealSheetRows(rawSheetRows: any[], sheetLabel: string = 'TPM_Logs'): InspectionRecord[] {
+    if (!Array.isArray(rawSheetRows) || rawSheetRows.length === 0) return [];
+
+    const parseOptNum = (v: any): number | null => {
+      if (v === undefined || v === null || v === '') return null;
+      if (typeof v === 'number') return isNaN(v) ? null : v;
+      const n = Number(String(v).replace(/,/g, '').trim());
+      return isNaN(n) ? null : n;
+    };
+
+    const evalNumRange = (val: number | null, min: number | null, max: number | null): string => {
+      if (val === null || min === null || max === null) return 'pass';
+      return val >= min && val <= max ? 'pass' : 'fail';
+    };
+
+    const evalStrRange = (valStr: string | null, min: number | null, max: number | null): string => {
+      if (!valStr || min === null || max === null) return 'pass';
+      const clean = valStr.trim();
+      if (clean.includes('-')) {
+        const parts = clean.split('-').map(p => parseFloat(p.trim()));
+        if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
+          return parts[0] >= min && parts[1] <= max ? 'pass' : 'fail';
+        }
+      } else {
+        const n = parseFloat(clean);
+        if (!isNaN(n)) return n >= min && n <= max ? 'pass' : 'fail';
+      }
+      return 'pass';
+    };
+
+    const extractIsoFromSeq = (seq: any): string | null => {
+      if (typeof seq !== 'string') return null;
+      const m = seq.trim().match(/^(\d{13})/);
+      if (!m) return null;
+      const ms = parseInt(m[1], 10);
+      const d = new Date(ms);
+      if (isNaN(d.getTime())) return null;
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    };
+
+    const out: InspectionRecord[] = [];
+    for (let idx = 0; idx < rawSheetRows.length; idx++) {
+      const r = rawSheetRows[idx];
+      if (!r) continue;
+      const seqVal = r['ลำดับ'] ?? r.id ?? r.ID;
+      const machineRaw = r['เครื่องบรรจุ'] ?? r['เครื่องจักร'] ?? r.machine ?? r.Machine;
+      const rawDtDirect = r['วันที่/เวลา'] ?? r.datetime ?? r.Timestamp ?? r['ข้อมูลวันที่'] ?? r.reportDate ?? r['วันที่'];
+      if (!seqVal && !machineRaw && !rawDtDirect) continue;
+
+      const rawDt = rawDtDirect || extractIsoFromSeq(seqVal);
+      const datetime = normalizeDateTime(rawDt);
+      const reportDate = normalizeReportDate(rawDt, datetime);
+      const machine = String(machineRaw || 'เครื่องบรรจุ 1Kg No.1').trim();
+      const shift = String(r['กะ'] ?? r.shift ?? r.Shift ?? 'A').trim();
+      const shiftTypeRaw = String(r.shiftType ?? r['shift duration type'] ?? r['Duration shift'] ?? r['ประเภทกะ'] ?? '8h');
+      const shiftType: '8h' | '12h' = shiftTypeRaw.includes('12') ? '12h' : '8h';
+      const operatorRaw = String(r['ผู้ตรวจสอบ'] ?? r.operator ?? r['ชื่อผู้บันทึก'] ?? r.Operator ?? '-');
+      const operator = operatorRaw.replace(/\s+/g, ' ').trim();
+
+      const speed = parseNumeric(r['Speed (bag/min)'] ?? r.speed ?? r.Speed, 0);
+
+      const tempFront = parseOptNum(r['Temp บน'] ?? r['อุณหภูมิซีลหน้า (°C)'] ?? r.tempFront ?? r['อุณหภูมิหน้า']);
+      const tempFrontMin = parseOptNum(r['Min อุณหภูมิซีลบน (°C)'] ?? r['Temp หน้า Min'] ?? r.tempFrontMin) ?? 175;
+      const tempFrontMax = parseOptNum(r['Max อุณหภูมิซีลบน (°C)'] ?? r['Temp หน้า Max'] ?? r.tempFrontMax) ?? 210;
+
+      const tempBack = parseOptNum(r['Temp ล่าง'] ?? r['อุณหภูมิซีลหลัง (°C)'] ?? r.tempBack ?? r['อุณหภูมิหลัง']);
+      const tempBackMin = parseOptNum(r['Min อุณหภูมิซีลล่าง (°C)'] ?? r['Temp หลัง Min'] ?? r.tempBackMin) ?? 175;
+      const tempBackMax = parseOptNum(r['Max อุณหภูมิซีลล่าง (°C)'] ?? r['Temp หลัง Max'] ?? r.tempBackMax) ?? 210;
+
+      const tempMid = parseOptNum(r['อุณหภูมิซีลกลาง (°C)'] ?? r.tempMid ?? r['อุณหภูมิกลาง']);
+      const tempMidMin = parseOptNum(r['Temp กลาง Min'] ?? r.tempMidMin) ?? 175;
+      const tempMidMax = parseOptNum(r['Temp กลาง Max'] ?? r.tempMidMax) ?? 210;
+
+      const rawTimeFb = r['เวลาแช่จอซีลหน้า-หลัง (ms)'] ?? r.timeFrontBack;
+      const timeFrontBack = rawTimeFb !== undefined && rawTimeFb !== null && String(rawTimeFb).trim() !== '' ? String(rawTimeFb).trim() : null;
+      const timeFrontBackMin = parseOptNum(r['แช่จอหน้า-หลัง Min'] ?? r.timeFrontBackMin);
+      const timeFrontBackMax = parseOptNum(r['แช่จอหน้า-หลัง Max'] ?? r.timeFrontBackMax);
+
+      const rawTimeMid = r['เวลาแช่จอซีลกลาง (ms)'] ?? r.timeMid;
+      const timeMid = rawTimeMid !== undefined && rawTimeMid !== null && String(rawTimeMid).trim() !== '' ? String(rawTimeMid).trim() : null;
+      const timeMidMin = parseOptNum(r['แช่จอกลาง Min'] ?? r.timeMidMin);
+      const timeMidMax = parseOptNum(r['แช่จอกลาง Max'] ?? r.timeMidMax);
+
+      const rowId = seqVal || makeDeterministicId(`gs_seal_${sheetLabel}`, idx, reportDate, machine, shift, operator, tempFront, tempBack, tempMid);
+
+      out.push({
+        id: String(rowId),
+        recordType: 'sealTemp' as const,
+        machine,
+        datetime,
+        reportDate,
+        shift,
+        shiftType,
+        operator,
+        speed,
+        tempFront,
+        tempFrontMin,
+        tempFrontMax,
+        tfStatus: evalNumRange(tempFront, tempFrontMin, tempFrontMax),
+        tempBack,
+        tempBackMin,
+        tempBackMax,
+        tbStatus: evalNumRange(tempBack, tempBackMin, tempBackMax),
+        tempMid,
+        tempMidMin,
+        tempMidMax,
+        tmStatus: evalNumRange(tempMid, tempMidMin, tempMidMax),
+        timeFrontBack,
+        timeFrontBackMin,
+        timeFrontBackMax,
+        timeFbStatus: evalStrRange(timeFrontBack, timeFrontBackMin, timeFrontBackMax),
+        timeMid,
+        timeMidMin,
+        timeMidMax,
+        timeMStatus: evalStrRange(timeMid, timeMidMin, timeMidMax),
+        lot: String(r['Lot No.'] ?? r.lot ?? 'pass'),
+        teflon: String(r['เปลี่ยนเทปล่อนตามรอบ'] ?? r.teflon ?? 'pass'),
+        packSealTop: String(r['รอย Seal ถุงน้ำตาล (บน)'] ?? r.packSealTop ?? 'pass'),
+        packSealMid: String(r['รอย Seal ถุงน้ำตาล (กลาง)'] ?? r.packSealMid ?? 'pass'),
+        packSealBot: String(r['รอย Seal ถุงน้ำตาล (ล่าง)'] ?? r.packSealBot ?? 'pass'),
+        hole: String(r['ตำแหน่งรูเข็ม'] ?? r.hole ?? 'pass'),
+        targetKg: null,
+        actualKg: null,
+        goodKg: null,
+        rejectKg: null,
+        breakdownMin: 0,
+        notes: String(r['หมายเหตุ'] ?? r.notes ?? '')
+      });
+    }
+    return out;
+  },
+
+  isSealQuarterlyActive(): boolean {
+    try {
+      return localStorage.getItem(SEAL_QUARTERLY_ACTIVE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  },
+
+  async fetchSealTempRecords(options?: { year?: number | 'all'; quarter?: SealQuarter | 'all' }): Promise<InspectionRecord[]> {
     const sealSheetId = "1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y";
     const sealSheetName = "TPM_Logs";
-    const sealGasUrl = "https://script.google.com/macros/s/AKfycby0tMGCk5-0gXw1hwmnAwYN_FDLjSDsU5bd3s2kXtboL7jIak0HGgTPF6uZOg6yC5D2wA/exec";
+    const sealGasUrl = "https://script.google.com/macros/s/AKfycby1OLawv9WzsLVF6VJ5e86gngNXqYOH1lbUhWG5eu5ouWb3YQPhY6ikugNQq1N1g5NXIg/exec";
+
+    const nowInfo = getSealQuarterInfoForDate(new Date());
+    const targetQuarterSheets: string[] = [];
+
+    if (!options || (!options.year && !options.quarter)) {
+      targetQuarterSheets.push(nowInfo.sheetName);
+    } else {
+      const yearsToLoad: number[] =
+        options.year === 'all' || !options.year
+          ? [nowInfo.year, nowInfo.year - 1]
+          : [Number(options.year)];
+      const quartersToLoad: SealQuarter[] =
+        !options.quarter || options.quarter === 'all'
+          ? [...SEAL_QUARTERS]
+          : [options.quarter];
+
+      for (const y of yearsToLoad) {
+        for (const q of quartersToLoad) {
+          targetQuarterSheets.push(getSealQuarterSheetName(y, q));
+        }
+      }
+    }
 
     let firestoreRecords: InspectionRecord[] = [];
     let sheetRecords: InspectionRecord[] = [];
 
-    try {
-      const q = query(collection(db, "seal_temp_records"));
-      const snapshot = await getDocs(q);
-      if (!snapshot.empty) {
-        firestoreRecords = snapshot.docs.map(doc => {
-          const d = doc.data() as any;
-          return {
-            id: String(d.id || doc.id),
-            recordType: 'sealTemp' as const,
-            machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
-            datetime: d.datetime || new Date().toISOString(),
-            reportDate: d.reportDate || normalizeReportDate(d.datetime),
-            shift: d.shift || 'A',
-            shiftType: d.shiftType || '8h',
-            operator: d.operator || '-',
-            speed: Number(d.speed || 0),
-            tempFront: Number(d.tempFront || 0),
-            tempFrontMin: 175,
-            tempFrontMax: 210,
-            tfStatus: 'pass',
-            tempBack: Number(d.tempBack || 0),
-            tempBackMin: 175,
-            tempBackMax: 210,
-            tbStatus: 'pass',
-            tempMid: Number(d.tempMid || 0),
-            tempMidMin: 175,
-            tempMidMax: 210,
-            tmStatus: 'pass',
-            timeFrontBack: null,
-            timeFrontBackMin: null,
-            timeFrontBackMax: null,
-            timeFbStatus: 'pass',
-            timeMid: null,
-            timeMidMin: null,
-            timeMidMax: null,
-            timeMStatus: 'pass',
-            lot: d.lot || 'pass',
-            teflon: d.teflon || 'pass',
-            packSealTop: d.packSealTop || 'pass',
-            packSealMid: d.packSealMid || 'pass',
-            packSealBot: d.packSealBot || 'pass',
-            hole: d.hole || 'pass',
-            targetKg: null,
-            actualKg: null,
-            goodKg: null,
-            rejectKg: null,
-            breakdownMin: 0,
-            notes: d.notes || ''
-          };
-        });
-      }
-    } catch (fsErr) {
-      console.warn("Firestore fetch seal temp error:", fsErr);
+    const [fsResult, baseResult, ...quarterResults] = await Promise.allSettled([
+      getDocs(query(collection(db, "seal_temp_records"))),
+      this.fetchGoogleSheetViaGVizWithMeta(sealSheetId, sealSheetName),
+      ...targetQuarterSheets.map(qName => this.fetchGoogleSheetViaGVizWithMeta(sealSheetId, qName))
+    ]);
+
+    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+      firestoreRecords = fsResult.value.docs.map(mapFirestoreSealDoc);
+    } else if (fsResult.status === 'rejected') {
+      console.warn("Firestore fetch seal temp error:", fsResult.reason);
     }
 
+    const fetchedPrefixes: string[] = [];
     try {
-      let rawSheetRows = await this.fetchViaAppsScript(sealGasUrl, sealSheetId, sealSheetName);
-      if (rawSheetRows.length === 0) {
-        rawSheetRows = await this.fetchGoogleSheetViaGViz(sealSheetId, sealSheetName);
+      const baseMeta = baseResult.status === 'fulfilled' ? baseResult.value : { rows: [], sig: null };
+      const baseSig = baseMeta.sig;
+
+      if (baseMeta.rows.length > 0) {
+        fetchedPrefixes.push('gs_seal_TPM_Logs_');
+        sheetRecords.push(...this.parseSealSheetRows(baseMeta.rows, 'TPM_Logs'));
       }
 
-      if (Array.isArray(rawSheetRows) && rawSheetRows.length > 0) {
-        sheetRecords = rawSheetRows
-          .filter((r: any) => {
-            if (!r) return false;
-            return Boolean(
-              pickField(r, ['datetime', 'Timestamp', 'ข้อมูลวันที่', 'reportDate', 'วันที่', 'machine', 'เครื่องจักร'])
-            );
-          })
-          .map((r: any, idx: number) => {
-            const rawDt = pickField(r, ['datetime', 'Timestamp', 'วันที่บันทึก', 'ข้อมูลวันที่', 'reportDate', 'วันที่']);
-            const rawRepDate = pickField(r, ['reportDate', 'ข้อมูลวันที่', 'วันที่', 'datetime', 'Timestamp']);
-            const datetime = normalizeDateTime(rawDt);
-            const reportDate = normalizeReportDate(rawRepDate, datetime);
-            const machine = String(pickField(r, ['machine', 'เครื่องจักร', 'Machine']) ?? 'เครื่องบรรจุ 1Kg No.1');
-            const shift = String(pickField(r, ['shift', 'กะ', 'Shift']) ?? 'A');
-            const shiftTypeRaw = String(pickField(r, ['shiftType', 'shift duration type', 'Duration shift', 'ประเภทกะ']) ?? '8h');
-            const shiftType: '8h' | '12h' = shiftTypeRaw.includes('12') ? '12h' : '8h';
-            const operator = String(pickField(r, ['operator', 'ชื่อผู้บันทึก', 'Operator', 'ผู้บันทึก']) ?? '-');
-            const tempFront = parseNumeric(pickField(r, ['tempFront', 'อุณหภูมิหน้า', 'Temp Front', 'ซีลหน้า']), 0);
-            const tempBack = parseNumeric(pickField(r, ['tempBack', 'อุณหภูมิหลัง', 'Temp Back', 'ซีลหลัง']), 0);
-            const tempMid = parseNumeric(pickField(r, ['tempMid', 'อุณหภูมิกลาง', 'Temp Mid', 'ซีลกลาง']), 0);
-            const rowId = pickField(r, ['id', 'ID']) || makeDeterministicId('gs_seal', idx, reportDate, machine, shift, operator, tempFront, tempBack, tempMid);
+      let foundDistinctQuarterSheet = false;
+      let currentQuarterExists = false;
+      for (let i = 0; i < targetQuarterSheets.length; i++) {
+        const qName = targetQuarterSheets[i];
+        const qRes = quarterResults[i];
+        if (!qRes || qRes.status !== 'fulfilled') continue;
+        const { rows, sig } = qRes.value;
+        // Google GViz silently falls back to the first sheet (TPM_Logs) if a sheet name doesn't exist
+        if (sig && baseSig && sig === baseSig && rows.length > 0) {
+          continue;
+        }
+        if (sig && baseSig && sig !== baseSig) {
+          foundDistinctQuarterSheet = true;
+          if (qName === nowInfo.sheetName) currentQuarterExists = true;
+        }
+        if (rows.length > 0) {
+          foundDistinctQuarterSheet = true;
+          if (qName === nowInfo.sheetName) currentQuarterExists = true;
+          fetchedPrefixes.push(`gs_seal_${qName}_`);
+          sheetRecords.push(...this.parseSealSheetRows(rows, qName));
+        }
+      }
 
-            return {
-              id: String(rowId),
-              recordType: 'sealTemp' as const,
-              machine,
-              datetime,
-              reportDate,
-              shift,
-              shiftType,
-              operator,
-              speed: parseNumeric(pickField(r, ['speed', 'Speed']), 0),
-              tempFront,
-              tempFrontMin: 175,
-              tempFrontMax: 210,
-              tfStatus: 'pass' as const,
-              tempBack,
-              tempBackMin: 175,
-              tempBackMax: 210,
-              tbStatus: 'pass' as const,
-              tempMid,
-              tempMidMin: 175,
-              tempMidMax: 210,
-              tmStatus: 'pass' as const,
-              timeFrontBack: null,
-              timeFrontBackMin: null,
-              timeFrontBackMax: null,
-              timeFbStatus: 'pass' as const,
-              timeMid: null,
-              timeMidMin: null,
-              timeMidMax: null,
-              timeMStatus: 'pass' as const,
-              lot: pickField(r, ['lot', 'Lot']) ?? 'pass',
-              teflon: pickField(r, ['teflon', 'Teflon']) ?? 'pass',
-              packSealTop: pickField(r, ['packSealTop', 'Pack Seal Top']) ?? 'pass',
-              packSealMid: pickField(r, ['packSealMid', 'Pack Seal Mid']) ?? 'pass',
-              packSealBot: pickField(r, ['packSealBot', 'Pack Seal Bot']) ?? 'pass',
-              hole: pickField(r, ['hole', 'Hole']) ?? 'pass',
-              targetKg: null,
-              actualKg: null,
-              goodKg: null,
-              rejectKg: null,
-              breakdownMin: 0,
-              notes: String(pickField(r, ['notes', 'หมายเหตุ', 'Notes']) ?? '')
-            };
-          });
+      if (foundDistinctQuarterSheet) {
+        if (baseMeta.rows.length === 0) {
+          fetchedPrefixes.push('gs_seal_TPM_Logs_');
+        }
+        try {
+          localStorage.setItem(SEAL_QUARTERLY_ACTIVE_KEY, '1');
+        } catch {}
+      }
+
+      // Automatically request creation of the new quarter's sheet on 1/1, 1/4, 1/7, 1/10 if active and not yet created
+      if ((foundDistinctQuarterSheet || this.isSealQuarterlyActive()) && !currentQuarterExists) {
+        this.ensureSealQuarterSheet(nowInfo.year, nowInfo.quarter).catch(() => {});
+      }
+
+      if (sheetRecords.length === 0) {
+        const gasRows = await this.fetchViaAppsScript(sealGasUrl, sealSheetId, sealSheetName);
+        if (gasRows.length > 0) {
+          sheetRecords.push(...this.parseSealSheetRows(gasRows, 'TPM_Logs'));
+        }
       }
     } catch (err) {
       console.warn("Failed to fetch Seal Temp records from Sheet:", err);
     }
 
-    const cached = this.getLocalSealTempRecords().filter(r => r && r.id && !isLegacyRandomSheetId(String(r.id)));
+    const cached = this.getLocalSealTempRecords().filter(r => {
+      if (!r || !r.id) return false;
+      const sid = String(r.id);
+      if (isLegacyRandomSheetId(sid)) return false;
+      if (sheetRecords.length > 0 && sid.startsWith('gs_seal_')) {
+        for (let i = 0; i < fetchedPrefixes.length; i++) {
+          if (sid.startsWith(fetchedPrefixes[i])) return false;
+        }
+      }
+      return true;
+    });
     const map = new Map<string, InspectionRecord>();
     const fsSignatures = new Set(
       firestoreRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`)
@@ -645,63 +1180,49 @@ export const DatabaseService = {
       }
     });
 
-    const combined = Array.from(map.values()).sort(
-      (a, b) => new Date(b.datetime).getTime() - new Date(a.datetime).getTime()
-    );
+    const combined = sortRecordsDesc(Array.from(map.values()));
     if (combined.length > 0) {
       this.setLocalSealTempRecords(combined);
     }
     return combined;
   },
 
-  async submitSealTempRecord(record: InspectionRecord): Promise<any> {
-    const cached = this.getLocalSealTempRecords();
-    cached.unshift(record);
-    this.setLocalSealTempRecords(cached);
-
-    try {
-      await addDoc(collection(db, "seal_temp_records"), {
-        id: String(record.id),
-        machine: record.machine,
-        datetime: record.datetime,
-        reportDate: record.reportDate,
-        shift: record.shift,
-        shiftType: record.shiftType,
-        operator: record.operator,
-        tempFront: record.tempFront,
-        tempBack: record.tempBack,
-        tempMid: record.tempMid,
-        lot: record.lot,
-        teflon: record.teflon,
-        packSealTop: record.packSealTop,
-        packSealMid: record.packSealMid,
-        packSealBot: record.packSealBot,
-        hole: record.hole,
-        notes: record.notes,
-        createdAt: new Date().toISOString()
-      });
-      console.log("🔥 Saved Seal Temp record to Firestore successfully");
-    } catch (fsErr) {
-      console.warn("Failed to save Seal Temp record to Firestore:", fsErr);
-    }
-
+  async sendSealTempToSheet(record: InspectionRecord): Promise<boolean> {
     const sealSheetId = "1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y";
-    const sealSheetName = "TPM_Logs";
-    const sealGasUrl = "https://script.google.com/macros/s/AKfycby0tMGCk5-0gXw1hwmnAwYN_FDLjSDsU5bd3s2kXtboL7jIak0HGgTPF6uZOg6yC5D2wA/exec";
+    const sealGasUrl = "https://script.google.com/macros/s/AKfycby1OLawv9WzsLVF6VJ5e86gngNXqYOH1lbUhWG5eu5ouWb3YQPhY6ikugNQq1N1g5NXIg/exec";
+    const qInfo = getSealQuarterInfoForDate(record.reportDate || record.datetime);
+    const targetSheet = this.isSealQuarterlyActive() ? qInfo.sheetName : "TPM_Logs";
 
     const payload = {
       action: "saveRecord",
       sheetId: sealSheetId,
-      sheetName: sealSheetName,
+      sheetName: targetSheet,
+      quarterSheetName: qInfo.sheetName,
+      year: qInfo.year,
+      quarter: qInfo.quarter,
+      id: String(record.id),
       datetime: record.datetime || new Date().toISOString(),
       reportDate: record.reportDate || new Date().toISOString().slice(0, 10),
       machine: record.machine || "",
       shift: record.shift || "A",
       shiftType: record.shiftType || "8h",
       operator: record.operator || "",
+      speed: record.speed ?? '',
       tempFront: record.tempFront ?? '',
+      tempFrontMin: record.tempFrontMin ?? '',
+      tempFrontMax: record.tempFrontMax ?? '',
       tempBack: record.tempBack ?? '',
+      tempBackMin: record.tempBackMin ?? '',
+      tempBackMax: record.tempBackMax ?? '',
       tempMid: record.tempMid ?? '',
+      tempMidMin: record.tempMidMin ?? '',
+      tempMidMax: record.tempMidMax ?? '',
+      timeFrontBack: record.timeFrontBack ?? '',
+      timeFrontBackMin: record.timeFrontBackMin ?? '',
+      timeFrontBackMax: record.timeFrontBackMax ?? '',
+      timeMid: record.timeMid ?? '',
+      timeMidMin: record.timeMidMin ?? '',
+      timeMidMax: record.timeMidMax ?? '',
       lot: record.lot || 'pass',
       teflon: record.teflon || 'pass',
       packSealTop: record.packSealTop || 'pass',
@@ -718,11 +1239,130 @@ export const DatabaseService = {
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
+      return true;
     } catch (err) {
-      console.warn("Seal Temp Sheet sync warning:", err);
+      console.warn("Seal Temp Sheet backup warning:", err);
+      return false;
+    }
+  },
+
+  async submitSealTempRecord(record: InspectionRecord): Promise<{ success: boolean; primary: 'firebase'; targetSheet: string; quarterSheetName: string }> {
+    const docId = safeDocId(record.id, 'seal');
+    const savedRec: InspectionRecord = {
+      ...record,
+      id: docId,
+      _docId: docId,
+      backedUpToSheet: false,
+      backedUpAt: null
+    };
+
+    const cached = this.getLocalSealTempRecords();
+    cached.unshift(savedRec);
+    this.setLocalSealTempRecords(cached);
+
+    const path = `seal_temp_records/${docId}`;
+    try {
+      await setDoc(doc(db, "seal_temp_records", docId), {
+        id: docId,
+        machine: savedRec.machine,
+        datetime: savedRec.datetime,
+        reportDate: savedRec.reportDate || normalizeReportDate(savedRec.datetime),
+        shift: savedRec.shift,
+        shiftType: savedRec.shiftType,
+        operator: savedRec.operator,
+        speed: Number(savedRec.speed || 0),
+        tempFront: savedRec.tempFront !== undefined && savedRec.tempFront !== null ? Number(savedRec.tempFront) : null,
+        tempFrontMin: savedRec.tempFrontMin !== undefined && savedRec.tempFrontMin !== null ? Number(savedRec.tempFrontMin) : null,
+        tempFrontMax: savedRec.tempFrontMax !== undefined && savedRec.tempFrontMax !== null ? Number(savedRec.tempFrontMax) : null,
+        tempBack: savedRec.tempBack !== undefined && savedRec.tempBack !== null ? Number(savedRec.tempBack) : null,
+        tempBackMin: savedRec.tempBackMin !== undefined && savedRec.tempBackMin !== null ? Number(savedRec.tempBackMin) : null,
+        tempBackMax: savedRec.tempBackMax !== undefined && savedRec.tempBackMax !== null ? Number(savedRec.tempBackMax) : null,
+        tempMid: savedRec.tempMid !== undefined && savedRec.tempMid !== null ? Number(savedRec.tempMid) : null,
+        tempMidMin: savedRec.tempMidMin !== undefined && savedRec.tempMidMin !== null ? Number(savedRec.tempMidMin) : null,
+        tempMidMax: savedRec.tempMidMax !== undefined && savedRec.tempMidMax !== null ? Number(savedRec.tempMidMax) : null,
+        timeFrontBack: savedRec.timeFrontBack ? String(savedRec.timeFrontBack) : null,
+        timeFrontBackMin: savedRec.timeFrontBackMin !== undefined && savedRec.timeFrontBackMin !== null ? Number(savedRec.timeFrontBackMin) : null,
+        timeFrontBackMax: savedRec.timeFrontBackMax !== undefined && savedRec.timeFrontBackMax !== null ? Number(savedRec.timeFrontBackMax) : null,
+        timeMid: savedRec.timeMid ? String(savedRec.timeMid) : null,
+        timeMidMin: savedRec.timeMidMin !== undefined && savedRec.timeMidMin !== null ? Number(savedRec.timeMidMin) : null,
+        timeMidMax: savedRec.timeMidMax !== undefined && savedRec.timeMidMax !== null ? Number(savedRec.timeMidMax) : null,
+        lot: savedRec.lot || 'pass',
+        teflon: savedRec.teflon || 'pass',
+        packSealTop: savedRec.packSealTop || 'pass',
+        packSealMid: savedRec.packSealMid || 'pass',
+        packSealBot: savedRec.packSealBot || 'pass',
+        hole: savedRec.hole || 'pass',
+        notes: savedRec.notes || '',
+        createdAt: new Date().toISOString(),
+        backedUpToSheet: false,
+        backedUpAt: null
+      });
+    } catch (fsErr) {
+      if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
+        handleFirestoreError(fsErr, OperationType.CREATE, path);
+      }
+      console.warn("Saved Seal Temp to local cache (Firebase pending):", fsErr);
     }
 
-    return { success: true };
+    const qInfo = getSealQuarterInfoForDate(savedRec.reportDate || savedRec.datetime);
+    const targetSheet = this.isSealQuarterlyActive() ? qInfo.sheetName : "TPM_Logs";
+
+    // Background near-real-time sync to Google Sheet (~5-10s after Firebase)
+    this.scheduleSheetSync('seal_temp_records', docId, () => this.sendSealTempToSheet(savedRec), 5000);
+
+    return { success: true, primary: 'firebase', targetSheet, quarterSheetName: qInfo.sheetName };
+  },
+
+  async ensureSealQuarterSheet(year: number, quarter: SealQuarter): Promise<{ requested: boolean }> {
+    const sheetName = getSealQuarterSheetName(year, quarter);
+    try {
+      if (localStorage.getItem(SEAL_AUTO_ENSURED_KEY) === sheetName) {
+        return { requested: false };
+      }
+      localStorage.setItem(SEAL_AUTO_ENSURED_KEY, sheetName);
+    } catch {}
+
+    const sealSheetId = "1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y";
+    const sealGasUrl = "https://script.google.com/macros/s/AKfycby1OLawv9WzsLVF6VJ5e86gngNXqYOH1lbUhWG5eu5ouWb3YQPhY6ikugNQq1N1g5NXIg/exec";
+    try {
+      await fetch(sealGasUrl, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "ensureQuarterSheet",
+          sheetId: sealSheetId,
+          quarterSheetName: sheetName,
+          year,
+          quarter
+        })
+      });
+      return { requested: true };
+    } catch {
+      return { requested: false };
+    }
+  },
+
+  async archiveSealTempQuarterly(keepCurrentQuarter = false): Promise<{ requested: boolean }> {
+    const sealSheetId = "1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y";
+    const sealGasUrl = "https://script.google.com/macros/s/AKfycby1OLawv9WzsLVF6VJ5e86gngNXqYOH1lbUhWG5eu5ouWb3YQPhY6ikugNQq1N1g5NXIg/exec";
+    try {
+      await fetch(sealGasUrl, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({
+          action: "archiveQuarterly",
+          sheetId: sealSheetId,
+          sourceSheetName: "TPM_Logs",
+          keepCurrentQuarter
+        })
+      });
+      return { requested: true };
+    } catch (err) {
+      console.warn("Archive quarterly request failed:", err);
+      return { requested: false };
+    }
   },
 
   async fetchFilmRollRecords(): Promise<any[]> {
@@ -733,34 +1373,21 @@ export const DatabaseService = {
     let firestoreRecords: any[] = [];
     let sheetRecords: any[] = [];
 
-    try {
-      const q = query(collection(db, "film_roll_records"));
-      const snapshot = await getDocs(q);
-      if (!snapshot.empty) {
-        firestoreRecords = snapshot.docs.map(doc => {
-          const d = doc.data() as any;
-          return {
-            id: String(d.id || doc.id),
-            machine: d.machine || 'เครื่องบรรจุ 1Kg No.1',
-            operator: d.operator || '-',
-            shift: d.shift || 'A',
-            shiftType: d.shiftType || '8h',
-            supplier: d.supplier || 'TG',
-            filmDate: d.filmDate || new Date().toLocaleDateString(),
-            changeTime: d.changeTime || '00:00',
-            tagPhoto: d.tagPhoto || null,
-            datetime: d.datetime || new Date().toISOString()
-          };
-        });
-      }
-    } catch (fsErr) {
-      console.warn("Firestore fetch film roll error:", fsErr);
+    const [fsResult, gvizResult] = await Promise.allSettled([
+      getDocs(query(collection(db, "film_roll_records"))),
+      this.fetchGoogleSheetViaGViz(filmSheetId, filmSheetName)
+    ]);
+
+    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+      firestoreRecords = fsResult.value.docs.map(mapFirestoreFilmDoc);
+    } else if (fsResult.status === 'rejected') {
+      console.warn("Firestore fetch film roll error:", fsResult.reason);
     }
 
     try {
-      let rawSheetRows = await this.fetchViaAppsScript(gasUrl, filmSheetId, filmSheetName);
+      let rawSheetRows = gvizResult.status === 'fulfilled' ? gvizResult.value : [];
       if (rawSheetRows.length === 0) {
-        rawSheetRows = await this.fetchGoogleSheetViaGViz(filmSheetId, filmSheetName);
+        rawSheetRows = await this.fetchViaAppsScript(gasUrl, filmSheetId, filmSheetName);
       }
 
       if (Array.isArray(rawSheetRows) && rawSheetRows.length > 0) {
@@ -782,8 +1409,10 @@ export const DatabaseService = {
             const shiftTypeRaw = String(pickField(r, ['shiftType', 'Duration shift', 'shift duration type', 'ประเภทกะ']) ?? '8h');
             const shiftType = shiftTypeRaw.includes('12') ? '12h' : '8h';
             const supplier = String(pickField(r, ['supplier', 'Supplier']) ?? 'TG');
-            const changeTime = String(pickField(r, ['changeTime', 'เวลาเปลี่ยนม้วนฟิล์ม', 'Change Time']) ?? '00:00');
-            const tagPhoto = pickField(r, ['tagPhoto', 'รูปป้าย Tag', 'Tag Photo']) ?? null;
+            const rawChangeTime = pickField(r, ['changeTime', 'เวลาเปลี่ยนม้วนฟิล์ม__formatted', 'เวลาเปลี่ยนม้วนฟิล์ม', 'Change Time']);
+            const changeTime = normalizeTimeOnly(rawChangeTime);
+            const rawTagPhoto = pickField(r, ['tagPhoto', 'รูปป้าย Tag', 'Tag Photo', 'รูปป้าย']);
+            const tagPhoto = normalizeDriveImageUrl(rawTagPhoto);
             const rowId = pickField(r, ['id', 'ID']) || makeDeterministicId('gs_film', idx, filmDate, machine, shift, operator, supplier, changeTime);
 
             return {
@@ -804,7 +1433,13 @@ export const DatabaseService = {
       console.warn("Failed to fetch Film Roll records from Sheet:", err);
     }
 
-    const cached = this.getLocalFilmRollRecords().filter(r => r && r.id && !isLegacyRandomSheetId(String(r.id)));
+    const cached = this.getLocalFilmRollRecords().filter(r => {
+      if (!r || !r.id) return false;
+      const sid = String(r.id);
+      if (isLegacyRandomSheetId(sid)) return false;
+      if (sheetRecords.length > 0 && sid.startsWith('gs_')) return false;
+      return true;
+    });
     const map = new Map<string, any>();
     const fsSignatures = new Set(
       firestoreRecords.map(r => `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`)
@@ -821,40 +1456,14 @@ export const DatabaseService = {
       }
     });
 
-    const combined = Array.from(map.values()).sort(
-      (a: any, b: any) => new Date(b.datetime).getTime() - new Date(a.datetime).getTime()
-    );
+    const combined = sortRecordsDesc(Array.from(map.values()));
     if (combined.length > 0) {
       this.setLocalFilmRollRecords(combined);
     }
     return combined;
   },
 
-  async submitFilmRollRecord(record: any): Promise<any> {
-    const normalizedRecord = { ...record, id: String(record.id) };
-    const cached = this.getLocalFilmRollRecords();
-    cached.unshift(normalizedRecord);
-    this.setLocalFilmRollRecords(cached);
-
-    try {
-      await addDoc(collection(db, "film_roll_records"), {
-        id: String(normalizedRecord.id),
-        machine: normalizedRecord.machine,
-        operator: normalizedRecord.operator,
-        shift: normalizedRecord.shift,
-        shiftType: normalizedRecord.shiftType,
-        supplier: normalizedRecord.supplier,
-        filmDate: normalizedRecord.filmDate,
-        changeTime: normalizedRecord.changeTime,
-        tagPhoto: normalizedRecord.tagPhoto || "",
-        datetime: normalizedRecord.datetime,
-        createdAt: new Date().toISOString()
-      });
-      console.log("🔥 Saved Film Roll record to Firestore successfully");
-    } catch (fsErr) {
-      console.warn("Failed to save Film Roll record to Firestore:", fsErr);
-    }
-
+  async sendFilmRollToSheet(record: any): Promise<boolean> {
     const filmSheetId = "1RZKQqR3hGMA4aRnUrCTrXDkRDo0tOqutdEo1PKnYm-0";
     const filmSheetName = "FilmRoll_logs";
     const gasUrl = "https://script.google.com/macros/s/AKfycbxhbORz5XB6pjqDaQWLt0cV7kuxC_YArKfh5a5veeRdXWSCvBRbhknlJkuY6LNiqUcO-w/exec";
@@ -863,15 +1472,16 @@ export const DatabaseService = {
       action: "saveRecord",
       sheetId: filmSheetId,
       sheetName: filmSheetName,
-      datetime: normalizedRecord.datetime || new Date().toISOString(),
-      filmDate: normalizedRecord.filmDate || new Date().toLocaleDateString(),
-      machine: normalizedRecord.machine || "",
-      operator: normalizedRecord.operator || "",
-      shift: normalizedRecord.shift || "A",
-      shiftType: normalizedRecord.shiftType || "8h",
-      supplier: normalizedRecord.supplier || "TG",
-      changeTime: normalizedRecord.changeTime || "",
-      tagPhoto: normalizedRecord.tagPhoto || ""
+      id: String(record.id),
+      datetime: record.datetime || new Date().toISOString(),
+      filmDate: record.filmDate || new Date().toLocaleDateString(),
+      machine: record.machine || "",
+      operator: record.operator || "",
+      shift: record.shift || "A",
+      shiftType: record.shiftType || "8h",
+      supplier: record.supplier || "TG",
+      changeTime: record.changeTime || "",
+      tagPhoto: record.rawTagPhoto || record.tagPhoto || ""
     };
 
     try {
@@ -881,11 +1491,336 @@ export const DatabaseService = {
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         body: JSON.stringify(payload)
       });
+      return true;
     } catch (err) {
-      console.warn("Film Roll Sheet sync warning:", err);
+      console.warn("Film Roll Sheet backup warning:", err);
+      return false;
+    }
+  },
+
+  async submitFilmRollRecord(record: any): Promise<{ success: boolean; primary: 'firebase' }> {
+    const docId = safeDocId(record.id, 'film');
+    const normalizedRecord = {
+      ...record,
+      id: docId,
+      _docId: docId,
+      backedUpToSheet: false,
+      backedUpAt: null
+    };
+    const cached = this.getLocalFilmRollRecords();
+    cached.unshift(normalizedRecord);
+    this.setLocalFilmRollRecords(cached);
+
+    const path = `film_roll_records/${docId}`;
+    try {
+      await setDoc(doc(db, "film_roll_records", docId), {
+        id: docId,
+        machine: normalizedRecord.machine,
+        operator: normalizedRecord.operator,
+        shift: normalizedRecord.shift,
+        shiftType: normalizedRecord.shiftType,
+        supplier: normalizedRecord.supplier,
+        filmDate: normalizedRecord.filmDate,
+        changeTime: normalizedRecord.changeTime,
+        tagPhoto: normalizedRecord.tagPhoto || "",
+        datetime: normalizedRecord.datetime,
+        createdAt: new Date().toISOString(),
+        backedUpToSheet: false,
+        backedUpAt: null
+      });
+    } catch (fsErr) {
+      if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
+        handleFirestoreError(fsErr, OperationType.CREATE, path);
+      }
+      console.warn("Saved Film Roll to local cache (Firebase pending):", fsErr);
     }
 
-    return { success: true };
+    // Background near-real-time sync to Google Sheet (~5-10s after Firebase)
+    this.scheduleSheetSync('film_roll_records', docId, () => this.sendFilmRollToSheet(normalizedRecord), 5000);
+
+    return { success: true, primary: 'firebase' };
+  },
+
+  mergeOeeRecords(existingList: InspectionRecord[], fsRecords: InspectionRecord[]): InspectionRecord[] {
+    const fsSignatures = new Set(
+      fsRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`)
+    );
+    const map = new Map<string, InspectionRecord>();
+    for (let i = 0; i < existingList.length; i++) {
+      const r = existingList[i];
+      if (!r || !r.id) continue;
+      const sid = String(r.id);
+      if (sid.startsWith('gs_')) {
+        const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`;
+        if (fsSignatures.has(sig)) continue;
+      }
+      map.set(sid, r);
+    }
+    for (let i = 0; i < fsRecords.length; i++) {
+      const r = fsRecords[i];
+      if (r && r.id) map.set(String(r.id), r);
+    }
+    const merged = sortRecordsDesc(Array.from(map.values()));
+    this.setLocalRecords(merged);
+    return merged;
+  },
+
+  mergeSealTempRecords(existingList: InspectionRecord[], fsRecords: InspectionRecord[]): InspectionRecord[] {
+    const fsSignatures = new Set(
+      fsRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`)
+    );
+    const map = new Map<string, InspectionRecord>();
+    for (let i = 0; i < existingList.length; i++) {
+      const r = existingList[i];
+      if (!r || !r.id) continue;
+      const sid = String(r.id);
+      if (sid.startsWith('gs_seal_')) {
+        const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`;
+        if (fsSignatures.has(sig)) continue;
+      }
+      map.set(sid, r);
+    }
+    for (let i = 0; i < fsRecords.length; i++) {
+      const r = fsRecords[i];
+      if (r && r.id) map.set(String(r.id), r);
+    }
+    const merged = sortRecordsDesc(Array.from(map.values()));
+    this.setLocalSealTempRecords(merged);
+    return merged;
+  },
+
+  mergeFilmRollRecords(existingList: any[], fsRecords: any[]): any[] {
+    const fsSignatures = new Set(
+      fsRecords.map(r => `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`)
+    );
+    const map = new Map<string, any>();
+    for (let i = 0; i < existingList.length; i++) {
+      const r = existingList[i];
+      if (!r || !r.id) continue;
+      const sid = String(r.id);
+      if (sid.startsWith('gs_film')) {
+        const sig = `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`;
+        if (fsSignatures.has(sig)) continue;
+      }
+      map.set(sid, r);
+    }
+    for (let i = 0; i < fsRecords.length; i++) {
+      const r = fsRecords[i];
+      if (r && r.id) map.set(String(r.id), r);
+    }
+    const merged = sortRecordsDesc(Array.from(map.values()));
+    this.setLocalFilmRollRecords(merged);
+    return merged;
+  },
+
+  subscribeOeeRecords(onUpdate: (fsRecords: InspectionRecord[]) => void): Unsubscribe {
+    const path = 'oee_records';
+    return onSnapshot(
+      collection(db, path),
+      snap => {
+        onUpdate(snap.docs.map(mapFirestoreOeeDoc));
+      },
+      err => {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    );
+  },
+
+  subscribeSealTempRecords(onUpdate: (fsRecords: InspectionRecord[]) => void): Unsubscribe {
+    const path = 'seal_temp_records';
+    return onSnapshot(
+      collection(db, path),
+      snap => {
+        onUpdate(snap.docs.map(mapFirestoreSealDoc));
+      },
+      err => {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    );
+  },
+
+  subscribeFilmRollRecords(onUpdate: (fsRecords: any[]) => void): Unsubscribe {
+    const path = 'film_roll_records';
+    return onSnapshot(
+      collection(db, path),
+      snap => {
+        onUpdate(snap.docs.map(mapFirestoreFilmDoc));
+      },
+      err => {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    );
+  },
+
+  subscribeBackupState(
+    onUpdate: (state: { lastBackupDate: string; lastBackupAt: string; backedUpCount?: number } | null) => void
+  ): Unsubscribe {
+    const path = 'system_state/daily_sheet_backup';
+    return onSnapshot(
+      doc(db, 'system_state', 'daily_sheet_backup'),
+      snap => {
+        onUpdate(snap.exists() ? (snap.data() as any) : null);
+      },
+      err => {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    );
+  },
+
+  async backupPendingToSheets(options?: { onlyIfNewDay?: boolean; includeToday?: boolean }): Promise<{
+    backedUpCount: number;
+    skipped: boolean;
+    lastBackupDate: string;
+  }> {
+    const today = getLocalTodayYYYYMMDD();
+    const stateRef = doc(db, 'system_state', 'daily_sheet_backup');
+    const includeToday = options?.includeToday ?? false;
+
+    if (options?.onlyIfNewDay) {
+      try {
+        const stateSnap = await getDoc(stateRef);
+        if (stateSnap.exists()) {
+          const data = stateSnap.data() as any;
+          if (data.lastBackupDate === today) {
+            return { backedUpCount: 0, skipped: true, lastBackupDate: today };
+          }
+        }
+      } catch (e) {
+        console.warn('Could not read daily backup state:', e);
+      }
+    }
+
+    const isEligibleByTime = (raw: any): boolean => {
+      if (includeToday) return true;
+      const dtStr = raw.createdAt || raw.datetime || raw.reportDate || raw.filmDate;
+      if (!dtStr) return false;
+      const d = new Date(dtStr);
+      if (isNaN(d.getTime())) {
+        const ymd = normalizeReportDate(dtStr);
+        return ymd < today;
+      }
+      const localYmd = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      return localYmd < today;
+    };
+
+    const [oeeSnap, sealSnap, filmSnap] = await Promise.all([
+      getDocs(collection(db, 'oee_records')),
+      getDocs(collection(db, 'seal_temp_records')),
+      getDocs(collection(db, 'film_roll_records'))
+    ]);
+
+    const nowIso = new Date().toISOString();
+    let backedUpCount = 0;
+
+    for (const d of oeeSnap.docs) {
+      const raw = d.data() as any;
+      if (raw.backedUpToSheet === true || !isEligibleByTime(raw)) continue;
+      const mapped = mapFirestoreOeeDoc(d);
+      const ok = await this.sendOeeToSheet(mapped);
+      if (ok) {
+        try {
+          await updateDoc(doc(db, 'oee_records', d.id), {
+            backedUpToSheet: true,
+            backedUpAt: nowIso
+          });
+          backedUpCount++;
+        } catch (err) {
+          console.warn(`Mark OEE backup failed (${d.id}):`, err);
+        }
+      }
+    }
+
+    for (const d of sealSnap.docs) {
+      const raw = d.data() as any;
+      if (raw.backedUpToSheet === true || !isEligibleByTime(raw)) continue;
+      const mapped = mapFirestoreSealDoc(d);
+      const ok = await this.sendSealTempToSheet(mapped);
+      if (ok) {
+        try {
+          await updateDoc(doc(db, 'seal_temp_records', d.id), {
+            backedUpToSheet: true,
+            backedUpAt: nowIso
+          });
+          backedUpCount++;
+        } catch (err) {
+          console.warn(`Mark SealTemp backup failed (${d.id}):`, err);
+        }
+      }
+    }
+
+    for (const d of filmSnap.docs) {
+      const raw = d.data() as any;
+      if (raw.backedUpToSheet === true || !isEligibleByTime(raw)) continue;
+      const mapped = mapFirestoreFilmDoc(d);
+      const ok = await this.sendFilmRollToSheet(mapped);
+      if (ok) {
+        try {
+          await updateDoc(doc(db, 'film_roll_records', d.id), {
+            backedUpToSheet: true,
+            backedUpAt: nowIso
+          });
+          backedUpCount++;
+        } catch (err) {
+          console.warn(`Mark FilmRoll backup failed (${d.id}):`, err);
+        }
+      }
+    }
+
+    if (!options?.onlyIfNewDay || backedUpCount > 0 || !includeToday) {
+      try {
+        await setDoc(stateRef, {
+          lastBackupDate: today,
+          lastBackupAt: nowIso,
+          backedUpCount,
+          status: 'completed'
+        });
+      } catch (err) {
+        console.warn('Update daily_sheet_backup state failed:', err);
+      }
+    }
+
+    return { backedUpCount, skipped: false, lastBackupDate: today };
+  },
+
+  startMidnightBackupScheduler(onComplete?: (res: { backedUpCount: number; skipped: boolean }) => void): () => void {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let stopped = false;
+
+    const scheduleNextMidnight = () => {
+      if (stopped) return;
+      const now = new Date();
+      const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5, 0);
+      const delayMs = Math.max(5000, nextMidnight.getTime() - now.getTime());
+
+      timer = setTimeout(async () => {
+        if (stopped) return;
+        try {
+          const res = await this.backupPendingToSheets({ onlyIfNewDay: true, includeToday: false });
+          if (!res.skipped && onComplete) onComplete(res);
+        } catch (err) {
+          console.warn('Midnight scheduled backup error:', err);
+        }
+        scheduleNextMidnight();
+      }, delayMs);
+    };
+
+    // On boot: catch up any un-backed-up records from prior days (< today 00:00) once per day
+    (async () => {
+      try {
+        const res = await this.backupPendingToSheets({ onlyIfNewDay: true, includeToday: false });
+        if (!res.skipped && res.backedUpCount > 0 && onComplete) {
+          onComplete(res);
+        }
+      } catch (err) {
+        console.warn('Startup daily backup check warning:', err);
+      }
+      scheduleNextMidnight();
+    })();
+
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+    };
   },
 
   async syncAllFromSheets(): Promise<{
