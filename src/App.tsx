@@ -1756,7 +1756,7 @@ export default function App() {
   const oeeScore = Math.round((availabilityRate * performanceRate * qualityRate) / 10000);
 
   // Clean Glassmorphic Light Mode Palette
-  const appBg = 'bg-sky-50 text-slate-800';
+  const appBg = 'bg-pink-50 text-slate-800';
   const navbarBg = 'bg-white/78 border-white/85 shadow-glass glass-sheen';
   const cardBg = 'bg-white/84 border-white/85 shadow-glass glass-panel';
   const subCardBg = 'bg-white/76 border-white/80 text-slate-900 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]';
@@ -1789,7 +1789,7 @@ export default function App() {
           type="button"
           onClick={handleSyncFromGoogleSheets}
           disabled={isSyncingSheets}
-          className="px-3.5 py-2 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-800 text-xs font-black flex items-center gap-1.5 hover:bg-blue-500/25 transition shadow-sm disabled:opacity-60"
+          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-700 hover:via-indigo-700 hover:to-cyan-700 border border-white/40 text-white text-xs font-black flex items-center gap-1.5 transition-all shadow-lg shadow-blue-600/30 hover:shadow-blue-600/45 active:scale-95 disabled:opacity-60"
         >
           <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
           {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
@@ -2877,28 +2877,28 @@ export default function App() {
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
-      {/* Background Image (mountains-covered-fog.jpg) with slow ambient glassy drift */}
+      {/* Background Image (pink-smoke-background.jpg) with slow ambient glassy drift */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat animate-glass-bg"
-        style={{ backgroundImage: "url('./assets/aistudio/mountains-covered-fog_2e3c1e3e.jpg')" }}
+        style={{ backgroundImage: "url('./assets/aistudio/pink-smoke-background_522e0d18.jpg')" }}
       />
       {/* Subtle Atmospheric Glass Scrim & Refractive Ambient Orbs */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-b from-white/10 via-transparent to-sky-50/15"
+        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-br from-pink-50/15 via-white/10 to-sky-50/15"
       />
       <div
         aria-hidden="true"
-        className="fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-cyan-300/25 blur-3xl animate-glass-orb"
+        className="fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-pink-300/25 blur-3xl animate-glass-orb"
       />
       <div
         aria-hidden="true"
-        className="fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-sky-400/20 blur-3xl animate-glass-orb-alt"
+        className="fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-purple-300/22 blur-3xl animate-glass-orb-alt"
       />
       <div
         aria-hidden="true"
-        className="fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-indigo-300/20 blur-3xl animate-glass-orb"
+        className="fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-sky-300/22 blur-3xl animate-glass-orb"
       />
 
       <div className="max-w-7xl mx-auto min-h-screen flex flex-col pb-24 md:pb-10 relative z-10">
