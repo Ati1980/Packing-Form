@@ -30,6 +30,12 @@ import {
   getSealQuarterSheetName
 } from './services/database';
 import { TPM_QUARTERLY_APPS_SCRIPT } from './services/sealAppsScript';
+import {
+  AiInsightResult,
+  analyzeStatsLocally,
+  analyzeOeeLocally,
+  analyzeMachineLocally
+} from './services/localAiAnalyzer';
 
 const MACHINES: (Machine & { icon: any; badgeColor: string })[] = [
   { id: 1, name: 'เครื่องบรรจุ 1Kg No.1', color: '#ef4444', icon: Cpu, badgeColor: 'bg-red-50 text-red-600 border-red-200' },
@@ -759,15 +765,7 @@ export default function App() {
   const [dashViewMode, setDashViewMode] = useState<'operator' | 'machineOnly' | 'operatorOnly'>('operator');
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
-  // AI Mode States (Stats, OEE Report, Machine Predictive Alert)
-  type AiInsightResult = {
-    level: 'good' | 'warning' | 'critical';
-    headline: string;
-    summary: string;
-    findings: string[];
-    recommendations: string[];
-    focusTarget: string;
-  };
+  // AI Mode States (Stats, OEE Report, Machine Predictive Alert — On-Device Offline Engine)
   const [aiModeStats, setAiModeStats] = useState(false);
   const [aiStatsLoading, setAiStatsLoading] = useState(false);
   const [aiStatsError, setAiStatsError] = useState<string | null>(null);
@@ -783,31 +781,24 @@ export default function App() {
   const [aiMachineError, setAiMachineError] = useState<string | null>(null);
   const [aiMachineInsight, setAiMachineInsight] = useState<AiInsightResult | null>(null);
 
-  const runAiInsightRequest = async (
-    endpoint: '/api/ai-insights' | '/api/predict-maintenance',
-    payload: Record<string, any>,
+  const runLocalAiAnalysis = (
+    computeFn: () => AiInsightResult,
     setLoading: React.Dispatch<React.SetStateAction<boolean>>,
     setError: React.Dispatch<React.SetStateAction<string | null>>,
     setInsight: React.Dispatch<React.SetStateAction<AiInsightResult | null>>
   ) => {
     setLoading(true);
     setError(null);
-    try {
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (!res.ok || !data?.success || !data?.insight) {
-        throw new Error(data?.error || 'ไม่สามารถประมวลผล AI Mode ได้');
+    window.setTimeout(() => {
+      try {
+        const result = computeFn();
+        setInsight(result);
+      } catch (err: any) {
+        setError(err?.message || 'เกิดข้อผิดพลาดในการประมวลผลข้อมูลบนเครื่อง');
+      } finally {
+        setLoading(false);
       }
-      setInsight(data.insight);
-    } catch (err: any) {
-      setError(err?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ Gemini AI');
-    } finally {
-      setLoading(false);
-    }
+    }, 120);
   };
 
   const renderAiInsightPanel = (opts: {
@@ -1951,6 +1942,17 @@ export default function App() {
   const activeMachineObj = MACHINES.find(m => m.id === selectedMachine) || MACHINES[0];
   const sealTrendSourceRecords = sealTempRecords.length > 0 ? sealTempRecords : records;
   const dashMachineRecords = sealTrendSourceRecords.filter(r => r.machine === activeMachineObj.name);
+
+  useEffect(() => {
+    if (!aiModeMachine) return;
+    const machineRecs = sealTrendSourceRecords
+      .filter(r => r.machine === activeMachineObj.name)
+      .slice(0, 25);
+    const machineSpeedSpec = customSpeedSpecs[activeMachineObj.id] || MACHINE_SPEED_SPECS[activeMachineObj.id];
+    setAiMachineError(null);
+    setAiMachineInsight(analyzeMachineLocally(activeMachineObj.name, machineRecs, machineSpeedSpec));
+  }, [aiModeMachine, activeMachineObj.id, activeMachineObj.name, sealTrendSourceRecords, customSpeedSpecs]);
+
   const dashLatestRecord = dashMachineRecords.length > 0 ? dashMachineRecords[0] : null;
   const dashMachineHealth = !dashLatestRecord ? 'unknown' : recordOk(dashLatestRecord) ? 'good' : 'bad';
   const totalMachineRecs = dashMachineRecords.length;
@@ -2035,9 +2037,9 @@ export default function App() {
           const machineRecs = sealTrendSourceRecords
             .filter(r => r.machine === activeMachineObj.name)
             .slice(0, 25);
-          runAiInsightRequest(
-            '/api/predict-maintenance',
-            { machineName: activeMachineObj.name, records: machineRecs },
+          const machineSpeedSpec = customSpeedSpecs[activeMachineObj.id] || MACHINE_SPEED_SPECS[activeMachineObj.id];
+          runLocalAiAnalysis(
+            () => analyzeMachineLocally(activeMachineObj.name, machineRecs, machineSpeedSpec),
             setAiMachineLoading,
             setAiMachineError,
             setAiMachineInsight
@@ -2084,7 +2086,7 @@ export default function App() {
             {aiModeMachine &&
               renderAiInsightPanel({
                 title: `AI Predictive Maintenance: ${activeMachineObj.name}`,
-                subtitle: 'วิเคราะห์แนวโน้มความร้อน Seal, Speed และความเสี่ยงชิ้นส่วนสึกหรอด้วย Gemini AI',
+                subtitle: 'วิเคราะห์แนวโน้มความร้อน Seal, Speed และความเสี่ยงชิ้นส่วนสึกหรอบนอุปกรณ์ทันที (Offline AI Mode)',
                 loading: aiMachineLoading,
                 error: aiMachineError,
                 insight: aiMachineInsight,
@@ -2182,11 +2184,9 @@ export default function App() {
                           bdMin: mr.bd ?? 0
                         }))
                       }));
-                      runAiInsightRequest(
-                        '/api/ai-insights',
-                        {
-                          mode: 'oee',
-                          summaryData: {
+                      runLocalAiAnalysis(
+                        () =>
+                          analyzeOeeLocally({
                             filters: {
                               date: dashFilterDate || 'All',
                               shift: dashFilterShift,
@@ -2196,8 +2196,7 @@ export default function App() {
                             },
                             matchedRecords: filteredDashRecords.length,
                             rows: oeeRowsForAi
-                          }
-                        },
+                          }),
                         setAiOeeLoading,
                         setAiOeeError,
                         setAiOeeInsight
@@ -2344,7 +2343,7 @@ export default function App() {
             <div className="p-3 sm:p-4 border-b border-blue-200/70 bg-blue-50/35">
               {renderAiInsightPanel({
                 title: 'AI OEE & Production Analyst',
-                subtitle: 'วิเคราะห์ปัญหาคอขวด OEE, ความเร็ว, ของเสีย (Reject) และเวลาหยุดเครื่องด้วย Gemini AI',
+                subtitle: 'วิเคราะห์ปัญหาคอขวด OEE, ความเร็ว, ของเสีย (Reject) และเวลาหยุดเครื่องบนอุปกรณ์ทันที (Offline AI Mode)',
                 loading: aiOeeLoading,
                 error: aiOeeError,
                 insight: aiOeeInsight,
@@ -2366,13 +2365,17 @@ export default function App() {
                     actualKg: Math.round(row.actual ?? 0),
                     goodKg: Math.round(row.good ?? 0),
                     rejectKg: Math.round(row.reject ?? 0),
-                    bdMin: row.bd ?? 0
+                    bdMin: row.bd ?? 0,
+                    machines: (row.machineRows || []).map((mr: any) => ({
+                      machine: mr.name,
+                      oeePct: Number(mr.oee?.toFixed(2) ?? 0),
+                      rejectKg: Math.round(mr.reject ?? 0),
+                      bdMin: mr.bd ?? 0
+                    }))
                   }));
-                  runAiInsightRequest(
-                    '/api/ai-insights',
-                    {
-                      mode: 'oee',
-                      summaryData: {
+                  runLocalAiAnalysis(
+                    () =>
+                      analyzeOeeLocally({
                         filters: {
                           date: dashFilterDate || 'All',
                           shift: dashFilterShift,
@@ -2382,8 +2385,7 @@ export default function App() {
                         },
                         matchedRecords: filteredDashRecords.length,
                         rows: oeeRowsForAi
-                      }
-                    },
+                      }),
                     setAiOeeLoading,
                     setAiOeeError,
                     setAiOeeInsight
@@ -3003,9 +3005,8 @@ export default function App() {
                       })),
                       recentDaily: dailyRows.map(([date, counts]) => ({ date, ...counts }))
                     };
-                    runAiInsightRequest(
-                      '/api/ai-insights',
-                      { mode: 'stats', summaryData: statsPayload },
+                    runLocalAiAnalysis(
+                      () => analyzeStatsLocally(statsPayload),
                       setAiStatsLoading,
                       setAiStatsError,
                       setAiStatsInsight
@@ -3098,7 +3099,7 @@ export default function App() {
         {aiModeStats &&
           renderAiInsightPanel({
             title: 'AI Data Entry Intelligence',
-            subtitle: 'วิเคราะห์ความครอบคลุมการบันทึกข้อมูลทั้ง 3 ระบบ ความสม่ำเสมอของพนักงาน และสถานะซิงค์ข้อมูลด้วย Gemini AI',
+            subtitle: 'วิเคราะห์ความครอบคลุมการบันทึกข้อมูลทั้ง 3 ระบบ ความสม่ำเสมอของพนักงาน และสถานะซิงค์บนอุปกรณ์ทันที (Offline AI Mode)',
             loading: aiStatsLoading,
             error: aiStatsError,
             insight: aiStatsInsight,
@@ -3127,9 +3128,8 @@ export default function App() {
                 })),
                 recentDaily: dailyRows.map(([date, counts]) => ({ date, ...counts }))
               };
-              runAiInsightRequest(
-                '/api/ai-insights',
-                { mode: 'stats', summaryData: statsPayload },
+              runLocalAiAnalysis(
+                () => analyzeStatsLocally(statsPayload),
                 setAiStatsLoading,
                 setAiStatsError,
                 setAiStatsInsight
@@ -3337,11 +3337,11 @@ export default function App() {
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
-      {/* Background Image (pink-smoke-background.jpg) with slow ambient glassy drift */}
+      {/* Background Image (compressed pink-smoke-bg.webp ~31KB) with slow ambient glassy drift */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat animate-glass-bg"
-        style={{ backgroundImage: "url('./assets/aistudio/pink-smoke-background_522e0d18.jpg')" }}
+        style={{ backgroundImage: "url('./assets/aistudio/pink-smoke-bg.webp')" }}
       />
       {/* Subtle Atmospheric Glass Scrim & Refractive Ambient Orbs */}
       <div
