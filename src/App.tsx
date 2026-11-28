@@ -3979,28 +3979,72 @@ export default function App() {
                         <div key={item.key} className={`border p-3 rounded-2xl flex flex-col gap-2 ${subCardBg}`}>
                           <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5"><CheckSquare className="w-3.5 h-3.5 text-blue-600" /> {item.label} <span className="text-rose-500">*</span></span>
                           <div className="grid grid-cols-2 gap-2">
-                            <button
+                            <motion.button
                               type="button"
                               onClick={() => setQc({ ...qc, [item.key]: val === 'pass' ? null : 'pass' })}
-                              className={`py-2 px-3 rounded-2xl text-xs font-semibold transition-all border active:scale-[0.98] ${
+                              whileHover={{ scale: 1.03, y: -1 }}
+                              whileTap={{ scale: 0.88 }}
+                              animate={{ scale: val === 'pass' ? 1.02 : 1 }}
+                              transition={{ type: 'spring', stiffness: 460, damping: 20 }}
+                              className={`relative overflow-hidden py-2 px-3 rounded-2xl text-xs font-semibold transition-colors duration-200 border flex items-center justify-center gap-1 ${
                                 val === 'pass'
-                                  ? 'bg-emerald-500 text-white border-emerald-500 shadow-md shadow-emerald-500/25'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  ? 'bg-emerald-500 text-white border-emerald-500 shadow-md shadow-emerald-500/30'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-emerald-50/60 hover:border-emerald-200'
                               }`}
                             >
-                              ✔ ผ่าน
-                            </button>
-                            <button
+                              {val === 'pass' && (
+                                <motion.span
+                                  key={`${item.key}-pass-ripple`}
+                                  initial={{ scale: 0.35, opacity: 0.7 }}
+                                  animate={{ scale: 1.9, opacity: 0 }}
+                                  transition={{ duration: 0.45, ease: 'easeOut' }}
+                                  className="pointer-events-none absolute inset-0 rounded-2xl bg-white/45"
+                                />
+                              )}
+                              <motion.span
+                                key={`${item.key}-pass-icon-${val === 'pass' ? 'on' : 'off'}`}
+                                initial={val === 'pass' ? { scale: 0.5, rotate: -25 } : false}
+                                animate={{ scale: 1, rotate: 0 }}
+                                transition={{ type: 'spring', stiffness: 520, damping: 18 }}
+                                className="relative z-10 inline-block"
+                              >
+                                ✔
+                              </motion.span>
+                              <span className="relative z-10">ผ่าน</span>
+                            </motion.button>
+                            <motion.button
                               type="button"
                               onClick={() => setQc({ ...qc, [item.key]: val === 'fail' ? null : 'fail' })}
-                              className={`py-2 px-3 rounded-2xl text-xs font-semibold transition-all border active:scale-[0.98] ${
+                              whileHover={{ scale: 1.03, y: -1 }}
+                              whileTap={{ scale: 0.88 }}
+                              animate={{ scale: val === 'fail' ? 1.02 : 1 }}
+                              transition={{ type: 'spring', stiffness: 460, damping: 20 }}
+                              className={`relative overflow-hidden py-2 px-3 rounded-2xl text-xs font-semibold transition-colors duration-200 border flex items-center justify-center gap-1 ${
                                 val === 'fail'
-                                  ? 'bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/25'
-                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  ? 'bg-rose-500 text-white border-rose-500 shadow-md shadow-rose-500/30'
+                                  : 'bg-white text-slate-600 border-slate-200 hover:bg-rose-50/60 hover:border-rose-200'
                               }`}
                             >
-                              ✘ ไม่ผ่าน
-                            </button>
+                              {val === 'fail' && (
+                                <motion.span
+                                  key={`${item.key}-fail-ripple`}
+                                  initial={{ scale: 0.35, opacity: 0.7 }}
+                                  animate={{ scale: 1.9, opacity: 0 }}
+                                  transition={{ duration: 0.45, ease: 'easeOut' }}
+                                  className="pointer-events-none absolute inset-0 rounded-2xl bg-white/45"
+                                />
+                              )}
+                              <motion.span
+                                key={`${item.key}-fail-icon-${val === 'fail' ? 'on' : 'off'}`}
+                                initial={val === 'fail' ? { scale: 0.5, rotate: 25 } : false}
+                                animate={{ scale: 1, rotate: 0 }}
+                                transition={{ type: 'spring', stiffness: 520, damping: 18 }}
+                                className="relative z-10 inline-block"
+                              >
+                                ✘
+                              </motion.span>
+                              <span className="relative z-10">ไม่ผ่าน</span>
+                            </motion.button>
                           </div>
                         </div>
                       );
