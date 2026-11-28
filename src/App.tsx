@@ -3682,41 +3682,6 @@ export default function App() {
                       <Plus className="w-4 h-4" />
                     </button>
                   </div>
-
-                  <div className="grid grid-cols-2 gap-2 pt-0.5 text-[11px] text-slate-500 font-mono font-bold">
-                    <div className="flex items-center gap-1 bg-slate-50/90 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
-                      <span className="text-slate-500 font-semibold">Std.:</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={customSpeedSpecs[selectedMachine]?.std ?? 34.67}
-                        onChange={e => {
-                          const val = parseFloat(e.target.value) || 0;
-                          setCustomSpeedSpecs(prev => ({
-                            ...prev,
-                            [selectedMachine]: { ...(prev[selectedMachine] || { std: 34.67, set: 45.00 }), std: val }
-                          }));
-                        }}
-                        className="w-full text-right font-mono font-bold text-slate-900 bg-transparent focus:outline-none text-xs"
-                      />
-                    </div>
-                    <div className="flex items-center gap-1 bg-slate-50/90 border border-slate-200/80 rounded-xl px-2.5 py-1.5">
-                      <span className="text-slate-500 font-semibold">Set:</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={customSpeedSpecs[selectedMachine]?.set ?? 45.00}
-                        onChange={e => {
-                          const val = parseFloat(e.target.value) || 0;
-                          setCustomSpeedSpecs(prev => ({
-                            ...prev,
-                            [selectedMachine]: { ...(prev[selectedMachine] || { std: 34.67, set: 45.00 }), set: val }
-                          }));
-                        }}
-                        className="w-full text-right font-mono font-bold text-slate-900 bg-transparent focus:outline-none text-xs"
-                      />
-                    </div>
-                  </div>
                 </div>
               </div>
 
