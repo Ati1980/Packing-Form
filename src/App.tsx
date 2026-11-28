@@ -472,10 +472,13 @@ const LiveClock = () => {
 
 export default function App() {
   const [currentView, setCurrentView] = useState<'form' | 'oee' | 'film' | 'dashboard'>('form');
-  const [formSubTab, setFormSubTab] = useState<'form' | 'history'>('form');
-  const [oeeSubTab, setOeeSubTab] = useState<'form' | 'history'>('form');
-  const [filmSubTab, setFilmSubTab] = useState<'form' | 'history'>('form');
-  const [dashSubTab, setDashSubTab] = useState<'machine' | 'overall'>('machine');
+  const [formSubTab, setFormSubTab] = useState<'form' | 'history' | 'dashboard'>('form');
+  const [oeeSubTab, setOeeSubTab] = useState<'form' | 'history' | 'dashboard'>('form');
+  const [filmSubTab, setFilmSubTab] = useState<'form' | 'history' | 'dashboard'>('form');
+  const [dashSubTab, setDashSubTab] = useState<'stats' | 'machine' | 'overall'>('stats');
+  const [statsFilterYear, setStatsFilterYear] = useState<string>('all');
+  const [statsFilterDate, setStatsFilterDate] = useState<string>('');
+  const [statsFilterMachine, setStatsFilterMachine] = useState<string>('all');
   const [selectedMachine, setSelectedMachine] = useState<number>(1);
   const [records, setRecords] = useState<InspectionRecord[]>(() => DatabaseService.getLocalRecords());
   const [sealTempRecords, setSealTempRecords] = useState<InspectionRecord[]>(() => DatabaseService.getLocalSealTempRecords());
@@ -1638,13 +1641,17 @@ export default function App() {
     showToast('ส่งออก Excel แดชบอร์ดสำเร็จ ✔');
   };
 
-  // Dashboard chart effect
+  // Dashboard chart effect (active in Dashboard -> Machine Trend or Seal Temp -> Dashboard)
   useEffect(() => {
-    if (currentView !== 'dashboard' || dashSubTab !== 'machine') return;
+    const showMachineTrend =
+      (currentView === 'dashboard' && dashSubTab === 'machine') ||
+      (currentView === 'form' && formSubTab === 'dashboard');
+    if (!showMachineTrend) return;
     const m = MACHINES.find(item => item.id === selectedMachine);
     if (!m) return;
 
-    const recs = records
+    const sealSourceRecs = sealTempRecords.length > 0 ? sealTempRecords : records;
+    const recs = sealSourceRecs
       .filter(r => r.machine === m.name)
       .slice()
       .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime())
@@ -1716,7 +1723,7 @@ export default function App() {
       if (speedChartInstance.current) speedChartInstance.current.destroy();
       if (tempChartInstance.current) tempChartInstance.current.destroy();
     };
-  }, [currentView, dashSubTab, selectedMachine, records]);
+  }, [currentView, dashSubTab, formSubTab, selectedMachine, records, sealTempRecords]);
 
   const todayRecords = records.filter(r => isToday(r.datetime));
   const passToday = todayRecords.filter(recordOk).length;
@@ -1736,7 +1743,8 @@ export default function App() {
   });
 
   const activeMachineObj = MACHINES.find(m => m.id === selectedMachine) || MACHINES[0];
-  const dashMachineRecords = records.filter(r => r.machine === activeMachineObj.name);
+  const sealTrendSourceRecords = sealTempRecords.length > 0 ? sealTempRecords : records;
+  const dashMachineRecords = sealTrendSourceRecords.filter(r => r.machine === activeMachineObj.name);
   const dashLatestRecord = dashMachineRecords.length > 0 ? dashMachineRecords[0] : null;
   const dashMachineHealth = !dashLatestRecord ? 'unknown' : recordOk(dashLatestRecord) ? 'good' : 'bad';
   const totalMachineRecs = dashMachineRecords.length;
@@ -1749,26 +1757,1153 @@ export default function App() {
 
   // Clean Glassmorphic Light Mode Palette
   const appBg = 'bg-sky-50 text-slate-800';
-  const navbarBg = 'bg-white/75 border-white/70 shadow-sm';
-  const cardBg = 'bg-white/82 border-white/80 shadow-glass';
-  const subCardBg = 'bg-slate-50/90 border-slate-200/80 text-slate-900';
-  const inputBg = 'bg-slate-50/90 border-slate-200 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500';
+  const navbarBg = 'bg-white/78 border-white/85 shadow-glass glass-sheen';
+  const cardBg = 'bg-white/84 border-white/85 shadow-glass glass-panel';
+  const subCardBg = 'bg-white/76 border-white/80 text-slate-900 backdrop-blur-md shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]';
+  const inputBg = 'bg-white/88 border-slate-200/80 text-slate-900 placeholder-slate-400 backdrop-blur-md focus:bg-white focus:ring-2 focus:ring-cyan-500/35 focus:border-cyan-500 shadow-inner';
   const textMuted = 'text-slate-500';
-  const navDockBg = 'bg-slate-100/85 border-slate-200/90';
+  const navDockBg = 'bg-white/72 border-white/80 backdrop-blur-xl';
+
+  const renderMachineTrendDashboard = () => (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="relative w-full max-w-sm">
+          <Factory className="absolute left-3.5 top-3.5 w-4 h-4 text-blue-600 pointer-events-none" />
+          <select
+            value={selectedMachine}
+            onChange={e => setSelectedMachine(Number(e.target.value))}
+            className={`w-full border rounded-xl py-2.5 pl-10 pr-4 text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-sm ${inputBg}`}
+          >
+            {MACHINES.map(m => {
+              const emojis = ['🤖', '⚙️', '⚡', '🚀', '🔮', '📦', '🌟'];
+              const emoji = emojis[(m.id - 1) % emojis.length];
+              return (
+                <option key={m.id} value={m.id}>
+                  {emoji} {m.name}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={handleSyncFromGoogleSheets}
+          disabled={isSyncingSheets}
+          className="px-3.5 py-2 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-800 text-xs font-black flex items-center gap-1.5 hover:bg-blue-500/25 transition shadow-sm disabled:opacity-60"
+        >
+          <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+          {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
+        </button>
+      </div>
+
+      {/* Machine Health Indicator */}
+      <div className={`backdrop-blur-2xl border rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover flex flex-col sm:flex-row items-center justify-between gap-4 ${cardBg}`}>
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shrink-0 ${dashMachineHealth === 'good' ? 'bg-emerald-500 shadow-emerald-500/30' : dashMachineHealth === 'bad' ? 'bg-rose-500 shadow-rose-500/30' : 'bg-amber-500 shadow-amber-500/30'}`}>
+            <ShieldCheck className="w-6 h-6 animate-pulse" />
+          </div>
+          <div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-black font-display text-slate-900">Machine Health Status: {activeMachineObj.name}</h3>
+              <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono uppercase shadow-sm ${dashMachineHealth === 'good' ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-500/40' : dashMachineHealth === 'bad' ? 'bg-rose-500/20 text-rose-800 border border-rose-500/40' : 'bg-amber-500/25 text-amber-800 border border-amber-500/40'}`}>
+                {dashMachineHealth === 'good' ? '● GREEN (Healthy)' : dashMachineHealth === 'bad' ? '● RED (Attention Required)' : '● YELLOW (No Data)'}
+              </span>
+            </div>
+            <p className={`text-xs font-semibold mt-0.5 ${textMuted}`}>
+              {dashLatestRecord ? `ตรวจสอบล่าสุด: ${formatDDMMYYYY(dashLatestRecord.datetime)} | กะ ${dashLatestRecord.shift} (${dashLatestRecord.operator})` : 'ยังไม่มีประวัติการตรวจเช็คในระบบสำหรับเครื่องนี้'}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-stretch sm:self-center justify-end shrink-0">
+          <div className={`px-3.5 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 shadow-inner ${dashMachineHealth === 'good' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : dashMachineHealth === 'bad' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
+            {dashMachineHealth === 'good' ? '✔ เครื่องจักรพร้อมปฏิบัติงาน 100%' : dashMachineHealth === 'bad' ? '✘ ตรวจพบความผิดปกติในรอบล่าสุด' : '⚠️ รอการตรวจสอบครั้งแรก'}
+          </div>
+        </div>
+      </div>
+
+      {/* Maintenance & Predictive Alert Section */}
+      {(() => {
+        const insight = getMaintenanceInsights(activeMachineObj.name, sealTrendSourceRecords);
+        return (
+          <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg} border-l-4 ${insight.level === 'critical' ? 'border-l-rose-600 bg-rose-50/50' : insight.level === 'warning' ? 'border-l-amber-500 bg-amber-50/50' : 'border-l-emerald-500 bg-emerald-50/50'}`}>
+            <div className="flex items-start gap-3">
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${insight.level === 'critical' ? 'bg-rose-600' : insight.level === 'warning' ? 'bg-amber-500' : 'bg-emerald-600'}`}>
+                {insight.level === 'critical' ? <ShieldAlert className="w-5 h-5 animate-bounce" /> : insight.level === 'warning' ? <ShieldAlert className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+              </div>
+              <div>
+                <h4 className="text-xs md:text-sm font-black text-slate-900 font-display flex items-center gap-2">
+                  <span>Maintenance & Predictive Alert: {activeMachineObj.name}</span>
+                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-black ${insight.level === 'critical' ? 'bg-rose-600 text-white' : insight.level === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
+                    {insight.level.toUpperCase()}
+                  </span>
+                </h4>
+                <p className="text-xs font-bold text-slate-800 mt-1">{insight.title}</p>
+                <p className="text-xs font-semibold text-slate-600 mt-0.5">{insight.advice}</p>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Trend Charts */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg}`}>
+          <h3 className="text-xs md:text-sm font-black flex items-center gap-2 mb-3 font-display text-slate-900">
+            <GaugeCircle className="w-4 h-4 text-blue-600" /> แนวโน้มความเร็วบรรจุ Speed (bag/min)
+          </h3>
+          <div className="h-60 relative">
+            <canvas ref={speedChartRef}></canvas>
+          </div>
+        </div>
+
+        <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg}`}>
+          <h3 className="text-xs md:text-sm font-black flex items-center gap-2 mb-3 font-display text-slate-900">
+            <Thermometer className="w-4 h-4 text-amber-500" /> แนวโน้มค่าอุณหภูมิความร้อน (°C)
+          </h3>
+          <div className="h-60 relative">
+            <canvas ref={tempChartRef}></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderOeeReportDashboard = () => {
+    const recordOperators = Array.from(new Set(filteredDashRecords.map(r => r.operator).filter(Boolean)));
+    const activeOperators = recordOperators.length > 0 ? recordOperators : INSPECTORS.map(i => i.name);
+    const displayOperators = activeOperators.filter(opName => {
+      if (dashFilterOperator !== 'all' && opName !== dashFilterOperator) return false;
+      return true;
+    });
+
+    return (
+      <div className="space-y-4">
+        <div className="pt-1 pb-1">
+          <div className="relative flex items-center justify-center">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t-2 border-blue-300"></div>
+            </div>
+            <div className="relative bg-white px-4 py-1.5 rounded-full border border-blue-300 shadow-sm text-xs font-black text-blue-900 flex items-center gap-2">
+              <Activity className="w-4 h-4 text-blue-600" />
+              <span>รายงานภาพรวมวัดประสิทธิผลโดยรวมของเครื่องบรรจุ (Operator & Machine Overall Performance)</span>
+            </div>
+          </div>
+        </div>
+
+        <div className={`backdrop-blur-xl border rounded-2xl shadow-xl overflow-hidden ${cardBg}`}>
+          <div className="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 text-white p-4 shadow-md space-y-3">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm md:text-base font-black font-display flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-blue-200" /> Dashboard - Operator & Machine Performance
+                </h3>
+                <p className="text-[11px] text-blue-100 font-semibold mt-0.5">รายงานวิเคราะห์ประสิทธิภาพเครื่องบรรจุและผู้ปฏิบัติงานจาก Google Sheet (OEE_logs)</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleSyncFromGoogleSheets}
+                  disabled={isSyncingSheets}
+                  className="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm border border-white/25 disabled:opacity-60"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                  {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportDashboardExcel}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel
+                </button>
+                <span className="text-[10px] font-mono bg-white/20 px-2.5 py-1.5 rounded-lg font-bold">
+                  Matched Records: {filteredDashRecords.length} / {records.length}
+                </span>
+                {(dashFilterDate || dashFilterShift !== 'all' || dashFilterOperator !== 'all' || dashFilterMachine !== 'all') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDashFilterDate('');
+                      setDashFilterShift('all');
+                      setDashFilterOperator('all');
+                      setDashFilterMachine('all');
+                    }}
+                    className="text-[10px] bg-rose-500 hover:bg-rose-600 text-white font-bold px-2.5 py-1.5 rounded-lg transition"
+                  >
+                    ล้างตัวกรอง ✕
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-slate-800 pt-0.5">
+              <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
+                    <span>📅 DayStart (วันที่)</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setDashFilterDate(dashFilterDate ? '' : new Date().toISOString().slice(0, 10))}
+                    className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${!dashFilterDate ? 'bg-blue-600 text-white border-blue-700 shadow-xs' : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'}`}
+                  >
+                    {!dashFilterDate ? '✓ All (ทั้งหมด)' : 'All'}
+                  </button>
+                </div>
+                <input
+                  type="date"
+                  value={dashFilterDate}
+                  onChange={e => setDashFilterDate(e.target.value)}
+                  className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono"
+                />
+              </div>
+
+              <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
+                <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
+                  <span>⏰ Shift (กะการทำงาน)</span>
+                </label>
+                <select
+                  value={dashFilterShift}
+                  onChange={e => setDashFilterShift(e.target.value)}
+                  className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="all">All (ทุกกะ)</option>
+                  <option value="A">Shift A (กะ A)</option>
+                  <option value="B">Shift B (กะ B)</option>
+                  <option value="C">Shift C (กะ C)</option>
+                </select>
+              </div>
+
+              <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
+                <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
+                  <span>👤 Operator (ผู้ปฏิบัติงาน)</span>
+                </label>
+                <select
+                  value={dashFilterOperator}
+                  onChange={e => setDashFilterOperator(e.target.value)}
+                  className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="all">All (ทั้งหมด)</option>
+                  {INSPECTORS.map(ins => (
+                    <option key={ins.name} value={ins.name}>
+                      {ins.emoji} {ins.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
+                <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
+                  <span>⚙️ MachineName (เครื่องบรรจุ)</span>
+                </label>
+                <select
+                  value={dashFilterMachine}
+                  onChange={e => setDashFilterMachine(e.target.value)}
+                  className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="all">All (ทุกเครื่อง)</option>
+                  {MACHINES.map(m => (
+                    <option key={m.id} value={m.name}>
+                      ⚙️ {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5 col-span-2 sm:col-span-1">
+                <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
+                  <span>📊 View Mode (มุมมองรายงาน)</span>
+                </label>
+                <select
+                  value={dashViewMode}
+                  onChange={e => setDashViewMode(e.target.value as any)}
+                  className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                >
+                  <option value="operator">👤 พนักงาน + เครื่อง</option>
+                  <option value="machineOnly">🏭 เฉพาะเครื่องจักร</option>
+                  <option value="operatorOnly">👨‍💼 เฉพาะพนักงาน</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto max-h-[500px]">
+            <table className="w-full text-left border-collapse text-[11px] font-sans">
+              <thead>
+                <tr className="text-white font-black uppercase text-[10px] tracking-wider sticky top-0 z-10 shadow">
+                  <th className="p-2.5 bg-blue-600 border-r border-blue-500">👤 Operator / Machine</th>
+                  <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">📈 OEE %</th>
+                  <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">⚡ Perf %</th>
+                  <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⏱️ Speed Std.</th>
+                  <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⚙️ Speed Set</th>
+                  <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">🚀 Speed Act.</th>
+                  <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">🎯 Target (kg)</th>
+                  <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">📦 Actual (kg)</th>
+                  <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">✨ Good (kg)</th>
+                  <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">⚠️ Reject (kg)</th>
+                  <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">📊 ME %</th>
+                  <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">⭐ Quality %</th>
+                  <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">📅 Plan Time</th>
+                  <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">⏳ Run Time</th>
+                  <th className="p-2.5 text-right bg-amber-600">🔧 BD (Min)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {(() => {
+                  if (dashViewMode === 'machineOnly') {
+                    const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine);
+                    if (machineList.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={15} className="p-8 text-center text-slate-500 font-semibold bg-slate-50">
+                            ⚠️ ไม่พบข้อมูลเครื่องจักรตามเงื่อนไขการกรองที่เลือก
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return machineList.map((mRow) => (
+                      <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700 font-bold bg-white">
+                        <td className="p-2.5 border-r border-slate-200 font-semibold flex items-center gap-1.5 font-display">
+                          <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span> ⚙️ {mRow.name}
+                        </td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
+                        <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
+                      </tr>
+                    ));
+                  }
+
+                  const operatorDataList = displayOperators
+                    .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
+                    .filter(d => d.machineRows.length > 0);
+
+                  if (operatorDataList.length === 0) {
+                    return (
+                      <tr>
+                        <td colSpan={15} className="p-8 text-center text-slate-500 font-semibold bg-slate-50">
+                          ⚠️ ไม่พบข้อมูลตามเงื่อนไขการกรองที่เลือก (วันที่: {dashFilterDate || 'ทั้งหมด'}, กะ: {dashFilterShift}, ผู้ปฏิบัติงาน: {dashFilterOperator}, เครื่อง: {dashFilterMachine})
+                        </td>
+                      </tr>
+                    );
+                  }
+
+                  return operatorDataList.map((opData) => {
+                    const insObj = INSPECTORS.find(i => i.name === opData.operatorName) || { emoji: '👤' };
+                    return (
+                      <React.Fragment key={opData.operatorName}>
+                        <tr className="bg-blue-50 font-black text-blue-900 border-t-2 border-blue-200">
+                          <td className="p-2.5 flex items-center gap-1.5 font-display">
+                            <span className="text-sm">{insObj.emoji}</span> {opData.operatorName}
+                          </td>
+                          <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.oee)}</td>
+                          <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.perf)}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.speedStd.toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.speedSet.toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.speedAct.toFixed(2)}</td>
+                          <td className="p-2.5 text-right font-mono">{Math.round(opData.target).toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{Math.round(opData.actual).toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{Math.round(opData.good).toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{Math.round(opData.reject).toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.me)}</td>
+                          <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.quality)}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.planTime.toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.runTime.toLocaleString()}</td>
+                          <td className="p-2.5 text-right font-mono">{opData.bd.toLocaleString()}</td>
+                        </tr>
+
+                        {dashViewMode !== 'operatorOnly' && opData.machineRows.map((mRow) => (
+                          <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700">
+                            <td className="p-2.5 pl-8 border-r border-slate-200 font-semibold flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> {mRow.name}
+                            </td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
+                            <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </React.Fragment>
+                    );
+                  });
+                })()}
+              </tbody>
+              <tfoot>
+                {(() => {
+                  const listForFooter = dashViewMode === 'machineOnly'
+                    ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
+                    : displayOperators
+                        .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
+                        .filter(d => d.machineRows.length > 0);
+
+                  const totPlan = listForFooter.reduce((acc, d) => acc + d.planTime, 0);
+                  const totRun = listForFooter.reduce((acc, d) => acc + d.runTime, 0);
+                  const totBd = listForFooter.reduce((acc, d) => acc + d.bd, 0);
+                  const totTarget = listForFooter.reduce((acc, d) => acc + d.target, 0);
+                  const totAction = listForFooter.reduce((acc, d) => acc + d.actual, 0);
+                  const totGood = listForFooter.reduce((acc, d) => acc + d.good, 0);
+                  const totReject = listForFooter.reduce((acc, d) => acc + d.reject, 0);
+
+                  const avgStd = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedStd, 0) / listForFooter.length : 34.67;
+                  const avgSet = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedSet, 0) / listForFooter.length : 45.00;
+                  const avgAct = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedAct, 0) / listForFooter.length : 39.40;
+                  const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
+                  const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
+                  const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
+                  const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+
+                  return (
+                    <tr className="bg-blue-700 text-white font-black sticky bottom-0 z-10 shadow">
+                      <td className="p-3 border-r border-blue-600 font-display">📊 Total / Average</td>
+                      <td className="p-3 text-right font-mono">{renderPctBadge(avgOee)}</td>
+                      <td className="p-3 text-right font-mono">{renderPctBadge(avgPerf)}</td>
+                      <td className="p-3 text-right font-mono">{avgStd.toFixed(2)}</td>
+                      <td className="p-3 text-right font-mono">{avgSet.toFixed(2)}</td>
+                      <td className="p-3 text-right font-mono">{avgAct.toFixed(2)}</td>
+                      <td className="p-3 text-right font-mono">{Math.round(totTarget).toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{Math.round(totAction).toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{Math.round(totGood).toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{Math.round(totReject).toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{renderPctBadge(avgMe)}</td>
+                      <td className="p-3 text-right font-mono">{renderPctBadge(avgQual)}</td>
+                      <td className="p-3 text-right font-mono">{totPlan.toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{totRun.toLocaleString()}</td>
+                      <td className="p-3 text-right font-mono">{totBd.toLocaleString()}</td>
+                    </tr>
+                  );
+                })()}
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderFilmDashboard = () => {
+    const filteredFilmDash = filmRecords.filter(fr => {
+      if (filmHistFilterYear !== 'all') {
+        const y = getSealQuarterInfoForDate(fr.filmDate || fr.datetime).year;
+        if (String(y) !== filmHistFilterYear) return false;
+      }
+      if (filmHistFilterDate && fr.filmDate && !matchesDateFilter(fr.filmDate, filmHistFilterDate) && !fr.datetime?.startsWith(filmHistFilterDate)) return false;
+      if (filmHistFilterMachine !== 'all' && fr.machine !== filmHistFilterMachine) return false;
+      if (filmHistFilterShift !== 'all' && fr.shift !== filmHistFilterShift) return false;
+      if (filmHistFilterSupplier !== 'all' && fr.supplier !== filmHistFilterSupplier) return false;
+      if (filmHistFilterOperator !== 'all' && fr.operator !== filmHistFilterOperator) return false;
+      return true;
+    });
+
+    const totalRolls = filteredFilmDash.length;
+    const tgCount = filteredFilmDash.filter(fr => fr.supplier === 'TG').length;
+    const ssCount = filteredFilmDash.filter(fr => fr.supplier === 'S&S').length;
+    const shiftACount = filteredFilmDash.filter(fr => fr.shift === 'A').length;
+    const shiftBCount = filteredFilmDash.filter(fr => fr.shift === 'B').length;
+    const shiftCCount = filteredFilmDash.filter(fr => fr.shift === 'C').length;
+    const withPhotoCount = filteredFilmDash.filter(fr => Boolean(fr.tagPhoto)).length;
+    const tgPct = totalRolls > 0 ? Math.round((tgCount / totalRolls) * 100) : 0;
+    const photoPct = totalRolls > 0 ? Math.round((withPhotoCount / totalRolls) * 100) : 0;
+
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+          <div>
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2 font-display">
+              <TrendingUp className="w-5 h-5 text-purple-600" />
+              <span>แดชบอร์ดสรุปการเปลี่ยนม้วนฟิล์ม (Film Roll Analytics)</span>
+            </h3>
+            <p className="text-xs text-slate-500">วิเคราะห์ปริมาณการเปลี่ยนม้วนฟิล์มแยกตาม Supplier (TG / S&S), กะการทำงาน, เครื่องจักร และผู้บันทึก</p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handleSyncFromGoogleSheets}
+              disabled={isSyncingSheets}
+              className="px-3.5 py-2 rounded-xl bg-purple-500/15 border border-purple-500/35 text-purple-800 text-xs font-black flex items-center gap-1.5 hover:bg-purple-500/25 transition shadow-sm disabled:opacity-60"
+            >
+              <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+              {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
+            </button>
+          </div>
+        </div>
+
+        {/* Filter Bar */}
+        <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5`}>
+          <div>
+            <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+            <select
+              value={filmHistFilterYear}
+              onChange={e => setFilmHistFilterYear(e.target.value)}
+              className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+            >
+              <option value="all">All (ทุกปี)</option>
+              {FILTER_YEARS.map(y => (
+                <option key={y} value={String(y)}>{y}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
+              <button
+                type="button"
+                onClick={() => setFilmHistFilterDate(filmHistFilterDate ? '' : new Date().toISOString().slice(0, 10))}
+                className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${!filmHistFilterDate ? 'bg-purple-600 text-white border-purple-700 shadow-xs' : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'}`}
+              >
+                {!filmHistFilterDate ? '✓ All (ทั้งหมด)' : 'All'}
+              </button>
+            </div>
+            <input
+              type="date"
+              value={filmHistFilterDate}
+              onChange={e => setFilmHistFilterDate(e.target.value)}
+              className="w-full text-xs font-mono font-bold border rounded-xl p-2 bg-white text-slate-900"
+            />
+          </div>
+          <div>
+            <label className="text-[10px] font-black text-slate-600 block mb-1">⚙️ เครื่อง (Machine)</label>
+            <select
+              value={filmHistFilterMachine}
+              onChange={e => setFilmHistFilterMachine(e.target.value)}
+              className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+            >
+              <option value="all">All (ทุกเครื่อง)</option>
+              {MACHINES.map(m => (
+                <option key={m.id} value={m.name}>{m.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] font-black text-slate-600 block mb-1">⏰ กะ (Shift)</label>
+            <select
+              value={filmHistFilterShift}
+              onChange={e => setFilmHistFilterShift(e.target.value)}
+              className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+            >
+              <option value="all">All (ทุกกะ)</option>
+              <option value="A">กะ A</option>
+              <option value="B">กะ B</option>
+              <option value="C">กะ C</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] font-black text-slate-600 block mb-1">🏭 Supplier</label>
+            <select
+              value={filmHistFilterSupplier}
+              onChange={e => setFilmHistFilterSupplier(e.target.value)}
+              className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+            >
+              <option value="all">All (ทุก Supplier)</option>
+              <option value="TG">TG</option>
+              <option value="S&S">S&S</option>
+            </select>
+          </div>
+          <div>
+            <label className="text-[10px] font-black text-slate-600 block mb-1">👤 ผู้ตรวจ (Operator)</label>
+            <select
+              value={filmHistFilterOperator}
+              onChange={e => setFilmHistFilterOperator(e.target.value)}
+              className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+            >
+              <option value="all">All (ทุกคน)</option>
+              {INSPECTORS.map(ins => (
+                <option key={ins.name} value={ins.name}>{ins.emoji} {ins.name}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* 4 Summary KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className={`backdrop-blur-2xl border border-purple-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="text-[11px] font-bold text-slate-500">🔄 เปลี่ยนม้วนฟิล์มทั้งหมด</div>
+            <div className="text-2xl font-black font-mono text-purple-700 mt-1">{totalRolls.toLocaleString()} <span className="text-xs font-sans font-bold text-slate-500">ม้วน</span></div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">จากข้อมูลทั้งหมดในระบบ {filmRecords.length} ม้วน</div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-blue-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>🏭 สัดส่วน Supplier</span>
+              <span className="font-mono text-blue-700">TG {tgPct}%</span>
+            </div>
+            <div className="flex items-baseline gap-3 mt-1 font-mono font-black">
+              <span className="text-lg text-blue-700">TG: {tgCount}</span>
+              <span className="text-slate-300">|</span>
+              <span className="text-lg text-purple-700">S&S: {ssCount}</span>
+            </div>
+            <div className="w-full h-2 bg-purple-100/80 rounded-full overflow-hidden mt-2">
+              <div className="h-full bg-blue-600 transition-all duration-300" style={{ width: `${tgPct}%` }} />
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-emerald-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="text-[11px] font-bold text-slate-500">⏰ แยกตามกะการทำงาน</div>
+            <div className="grid grid-cols-3 gap-1.5 mt-1.5 text-center font-mono">
+              <div className="bg-blue-50/85 border border-blue-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-blue-700 font-bold">กะ A</div>
+                <div className="text-sm font-black text-blue-900">{shiftACount}</div>
+              </div>
+              <div className="bg-amber-50/85 border border-amber-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-amber-700 font-bold">กะ B</div>
+                <div className="text-sm font-black text-amber-900">{shiftBCount}</div>
+              </div>
+              <div className="bg-indigo-50/85 border border-indigo-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-indigo-700 font-bold">กะ C</div>
+                <div className="text-sm font-black text-indigo-900">{shiftCCount}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-emerald-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>📷 ความครบถ้วนรูปป้าย Tag</span>
+              <span className="font-mono text-emerald-700">{photoPct}%</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-emerald-700 mt-1">
+              {withPhotoCount} <span className="text-xs font-sans font-bold text-slate-500">/ {totalRolls} รายการ</span>
+            </div>
+            <div className="w-full h-2 bg-slate-100/80 rounded-full overflow-hidden mt-2">
+              <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${photoPct}%` }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Machine Summary Table */}
+        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 text-white flex items-center justify-between">
+            <h4 className="text-xs sm:text-sm font-black font-display">⚙️ สรุปจำนวนเปลี่ยนม้วนฟิล์มแยกตามเครื่องจักร</h4>
+            <span className="text-[11px] font-mono bg-white/20 px-2.5 py-0.5 rounded-lg font-bold">{MACHINES.length} เครื่อง</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 text-[11px] font-black border-b border-slate-300">
+                  <th className="py-2.5 px-3 border-r border-slate-200">เครื่องจักร</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">รวม (ม้วน)</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">TG</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">S&S</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ A</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ B</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ C</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-center">เปลี่ยนล่าสุด</th>
+                  <th className="py-2.5 px-3">ผู้บันทึกล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {MACHINES.map(m => {
+                  const mRows = filteredFilmDash.filter(fr => fr.machine === m.name);
+                  const latest = mRows[0];
+                  return (
+                    <tr key={m.id} className="hover:bg-purple-50/40 even:bg-slate-50/60">
+                      <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.color }}></span>
+                          {m.name}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-purple-700">{mRows.length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-blue-700">{mRows.filter(fr => fr.supplier === 'TG').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-indigo-700">{mRows.filter(fr => fr.supplier === 'S&S').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{mRows.filter(fr => fr.shift === 'A').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{mRows.filter(fr => fr.shift === 'B').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{mRows.filter(fr => fr.shift === 'C').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                        {latest ? `${latest.filmDate || '-'} ${latest.changeTime || ''}` : '-'}
+                      </td>
+                      <td className="py-2 px-3 font-semibold text-slate-700 whitespace-nowrap">{latest?.operator || '-'}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Operator Summary Table */}
+        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-indigo-700 to-blue-700 text-white flex items-center justify-between">
+            <h4 className="text-xs sm:text-sm font-black font-display">👤 สรุปการบันทึกม้วนฟิล์มแยกตามผู้ปฏิบัติงาน</h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 text-[11px] font-black border-b border-slate-300">
+                  <th className="py-2 px-3 border-r border-slate-200">ผู้บันทึก</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">รวม (ม้วน)</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">TG</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">S&S</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">แนบรูป Tag</th>
+                  <th className="py-2 px-3 text-center">บันทึกล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {INSPECTORS.map(ins => {
+                  const opRows = filteredFilmDash.filter(fr => fr.operator === ins.name);
+                  const latest = opRows[0];
+                  return (
+                    <tr key={ins.name} className="hover:bg-blue-50/40 even:bg-slate-50/60">
+                      <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">{ins.emoji} {ins.name}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-purple-700">{opRows.length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-blue-700 font-bold">{opRows.filter(r => r.supplier === 'TG').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-indigo-700 font-bold">{opRows.filter(r => r.supplier === 'S&S').length}</td>
+                      <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-emerald-700 font-bold">{opRows.filter(r => Boolean(r.tagPhoto)).length}</td>
+                      <td className="py-2 px-3 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                        {latest ? `${latest.filmDate || '-'} ${latest.changeTime || ''}` : '-'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    );
+  };
+
+  const renderDataEntryStatsDashboard = () => {
+    const sealPool = sealTempRecords.length > 0
+      ? sealTempRecords
+      : records.filter(r => r.recordType === 'sealTemp' || (!r.recordType && r.tempFront != null));
+    const oeePool = records.filter(item => {
+      const r = item as any;
+      return r.recordType === 'oee' ||
+        r.targetKg !== undefined || r.target !== undefined ||
+        r.goodKg !== undefined || r.good !== undefined ||
+        r.actualKg !== undefined || r.actual !== undefined ||
+        r.speed !== undefined || r.speedActual !== undefined ||
+        r['Target'] !== undefined || r['Good'] !== undefined ||
+        r.tempFront === undefined || r.tempFront === null;
+    });
+    const filmPool = filmRecords;
+
+    const filterItemByStats = (dateStr: string, machineStr: string) => {
+      if (statsFilterYear !== 'all') {
+        const y = getSealQuarterInfoForDate(dateStr).year;
+        if (String(y) !== statsFilterYear) return false;
+      }
+      if (statsFilterDate && !matchesDateFilter(dateStr, statsFilterDate)) return false;
+      if (statsFilterMachine !== 'all' && machineStr !== statsFilterMachine) return false;
+      return true;
+    };
+
+    const filteredSealStats = sealPool.filter(r => filterItemByStats(r.reportDate || r.datetime || '', r.machine || ''));
+    const filteredOeeStats = oeePool.filter((r: any) => filterItemByStats(r.reportDate || r['ข้อมูลวันที่'] || r.datetime || '', r.machine ?? r['เครื่องจักร'] ?? ''));
+    const filteredFilmStats = filmPool.filter(fr => filterItemByStats(fr.filmDate || fr.datetime || '', fr.machine || ''));
+
+    const todayYmd = new Date().toISOString().slice(0, 10);
+    const countToday = (arr: any[], getter: (x: any) => string) => arr.filter(x => matchesDateFilter(getter(x), todayYmd)).length;
+
+    const sealPassCount = filteredSealStats.filter(recordOk).length;
+    const sealPassRate = filteredSealStats.length > 0 ? Math.round((sealPassCount / filteredSealStats.length) * 100) : 100;
+    const filmPhotoCount = filteredFilmStats.filter(fr => Boolean(fr.tagPhoto)).length;
+    const filmPhotoPct = filteredFilmStats.length > 0 ? Math.round((filmPhotoCount / filteredFilmStats.length) * 100) : 100;
+
+    const totalAllModules = filteredSealStats.length + filteredOeeStats.length + filteredFilmStats.length;
+    const todayAllModules =
+      countToday(filteredSealStats, r => r.reportDate || r.datetime || '') +
+      countToday(filteredOeeStats, r => r.reportDate || r['ข้อมูลวันที่'] || r.datetime || '') +
+      countToday(filteredFilmStats, r => frDateStr(r));
+
+    function frDateStr(fr: any) {
+      return fr?.filmDate || fr?.datetime || '';
+    }
+
+    const extractYmd = (raw: string): string => {
+      if (!raw) return '';
+      const iso = String(raw).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (iso) {
+        let y = parseInt(iso[1], 10);
+        if (y > 2400) y -= 543;
+        return `${y}-${iso[2]}-${iso[3]}`;
+      }
+      const dmy = String(raw).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+      if (dmy) {
+        let y = parseInt(dmy[3], 10);
+        if (y > 2400) y -= 543;
+        return `${y}-${pad(parseInt(dmy[2], 10))}-${pad(parseInt(dmy[1], 10))}`;
+      }
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      }
+      return '';
+    };
+
+    const dailyMap: Record<string, { seal: number; oee: number; film: number }> = {};
+    filteredSealStats.forEach(r => {
+      const k = extractYmd(r.reportDate || r.datetime || '');
+      if (!k) return;
+      if (!dailyMap[k]) dailyMap[k] = { seal: 0, oee: 0, film: 0 };
+      dailyMap[k].seal += 1;
+    });
+    filteredOeeStats.forEach((r: any) => {
+      const k = extractYmd(r.reportDate || r['ข้อมูลวันที่'] || r.datetime || '');
+      if (!k) return;
+      if (!dailyMap[k]) dailyMap[k] = { seal: 0, oee: 0, film: 0 };
+      dailyMap[k].oee += 1;
+    });
+    filteredFilmStats.forEach(fr => {
+      const k = extractYmd(fr.filmDate || fr.datetime || '');
+      if (!k) return;
+      if (!dailyMap[k]) dailyMap[k] = { seal: 0, oee: 0, film: 0 };
+      dailyMap[k].film += 1;
+    });
+    const dailyRows = Object.entries(dailyMap)
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .slice(0, 14);
+    const maxDailyTotal = Math.max(1, ...dailyRows.map(([, v]) => v.seal + v.oee + v.film));
+
+    const pendingSheetCount = [...records, ...sealTempRecords, ...filmRecords].filter(
+      (r: any) => r && r._docId && r.backedUpToSheet !== true
+    ).length;
+
+    const allOperatorNames = Array.from(
+      new Set([
+        ...INSPECTORS.map(i => i.name),
+        ...filteredSealStats.map(r => r.operator).filter(Boolean),
+        ...filteredOeeStats.map((r: any) => r.operator ?? r['ชื่อผู้บันทึก']).filter(Boolean),
+        ...filteredFilmStats.map(fr => fr.operator).filter(Boolean)
+      ])
+    );
+
+    return (
+      <div className="space-y-4">
+        {/* Header & Filter Bar */}
+        <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-glass space-y-3 ${cardBg}`}>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-black text-slate-900 flex items-center gap-2 font-display">
+                <ClipboardList className="w-5 h-5 text-blue-600" />
+                <span>สถิติการบันทึกข้อมูลรวมทุกแผนก (Data Entry Statistics)</span>
+              </h3>
+              <p className="text-xs text-slate-500 font-semibold">
+                ติดตามจำนวนการบันทึกข้อมูลทั้งหมดจากทั้ง 3 ระบบ: Seal Temp, OEE และการเปลี่ยนม้วนฟิล์ม
+              </p>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className={`px-3 py-1.5 rounded-xl text-[11px] font-black border ${pendingSheetCount === 0 ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>
+                {pendingSheetCount === 0 ? '✔ ซิงค์ครบทุก Sheet แล้ว' : `⏳ รอส่ง Sheet: ${pendingSheetCount} รายการ`}
+              </span>
+              <button
+                type="button"
+                onClick={handleSyncFromGoogleSheets}
+                disabled={isSyncingSheets}
+                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm disabled:opacity-60"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
+                {isSyncingSheets ? 'กำลังซิงค์...' : 'อัปเดตข้อมูลล่าสุด'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5 pt-1">
+            <div>
+              <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+              <select
+                value={statsFilterYear}
+                onChange={e => setStatsFilterYear(e.target.value)}
+                className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+              >
+                <option value="all">All (ทุกปี)</option>
+                {FILTER_YEARS.map(y => (
+                  <option key={y} value={String(y)}>{y}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
+                <button
+                  type="button"
+                  onClick={() => setStatsFilterDate(statsFilterDate ? '' : todayYmd)}
+                  className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${!statsFilterDate ? 'bg-blue-600 text-white border-blue-700' : 'bg-slate-100 text-slate-700 border-slate-300'}`}
+                >
+                  {!statsFilterDate ? '✓ All (ทั้งหมด)' : 'All'}
+                </button>
+              </div>
+              <input
+                type="date"
+                value={statsFilterDate}
+                onChange={e => setStatsFilterDate(e.target.value)}
+                className="w-full text-xs font-mono font-bold border rounded-xl p-2 bg-white text-slate-900"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] font-black text-slate-600 block mb-1">⚙️ เครื่องจักร (Machine)</label>
+              <select
+                value={statsFilterMachine}
+                onChange={e => setStatsFilterMachine(e.target.value)}
+                className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
+              >
+                <option value="all">All (ทุกเครื่อง)</option>
+                {MACHINES.map(m => (
+                  <option key={m.id} value={m.name}>{m.name}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatsFilterYear('all');
+                  setStatsFilterDate('');
+                  setStatsFilterMachine('all');
+                }}
+                className="w-full py-2 px-3 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-black transition"
+              >
+                ล้างตัวกรองทั้งหมด
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 Summary KPI Cards */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-2xl p-4 bg-gradient-to-br from-blue-600/95 to-indigo-700/95 backdrop-blur-xl border border-white/35 text-white shadow-glass glass-sheen glass-panel-hover">
+            <div className="text-[11px] font-bold text-blue-100">📊 ยอดบันทึกรวมทั้ง 3 ระบบ</div>
+            <div className="text-3xl font-black font-mono mt-1">{totalAllModules.toLocaleString()}</div>
+            <div className="text-[11px] font-semibold text-blue-100 mt-1">วันนี้บันทึกแล้ว {todayAllModules} รายการ</div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-blue-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>🌡️ บันทึก Seal Temp</span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">ผ่าน {sealPassRate}%</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-blue-700 mt-1">{filteredSealStats.length.toLocaleString()}</div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">
+              วันนี้: {countToday(filteredSealStats, r => r.reportDate || r.datetime || '')} รายการ
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-emerald-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>📈 บันทึก OEE</span>
+              <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono">OEE_logs</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-emerald-700 mt-1">{filteredOeeStats.length.toLocaleString()}</div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">
+              วันนี้: {countToday(filteredOeeStats, r => r.reportDate || r['ข้อมูลวันที่'] || r.datetime || '')} รายการ
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-purple-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>🎞️ บันทึกม้วนฟิล์ม</span>
+              <span className="px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200 font-mono">รูป {filmPhotoPct}%</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-purple-700 mt-1">{filteredFilmStats.length.toLocaleString()}</div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">
+              วันนี้: {countToday(filteredFilmStats, r => frDateStr(r))} รายการ
+            </div>
+          </div>
+        </div>
+
+        {/* Operator Activity & Machine Activity Tables */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+            <div className="px-4 py-3 bg-gradient-to-r from-blue-700 to-indigo-700 text-white flex items-center justify-between">
+              <h4 className="text-xs sm:text-sm font-black font-display">👤 สถิติการบันทึกข้อมูลแยกตามผู้ปฏิบัติงาน</h4>
+              <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded-md font-bold">{allOperatorNames.length} คน</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 text-[10px] font-black border-b border-slate-300">
+                    <th className="py-2 px-3 border-r border-slate-200">ผู้บันทึก</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-blue-700">Seal Temp</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-emerald-700">OEE</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-purple-700">ม้วนฟิล์ม</th>
+                    <th className="py-2 px-3 border-r border-slate-200 text-right">รวม</th>
+                    <th className="py-2 px-3">สัดส่วน</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                  {allOperatorNames.map(opName => {
+                    const ins = INSPECTORS.find(i => i.name === opName);
+                    const sCnt = filteredSealStats.filter(r => r.operator === opName).length;
+                    const oCnt = filteredOeeStats.filter((r: any) => (r.operator ?? r['ชื่อผู้บันทึก']) === opName).length;
+                    const fCnt = filteredFilmStats.filter(fr => fr.operator === opName).length;
+                    const tot = sCnt + oCnt + fCnt;
+                    const pct = totalAllModules > 0 ? Math.round((tot / totalAllModules) * 100) : 0;
+                    return (
+                      <tr key={opName} className="hover:bg-blue-50/40 even:bg-slate-50/60">
+                        <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">
+                          {ins?.emoji || '👤'} {opName}
+                        </td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-blue-700">{sCnt}</td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-emerald-700">{oCnt}</td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-purple-700">{fCnt}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-slate-900">{tot}</td>
+                        <td className="py-2 px-3 min-w-[90px]">
+                          <div className="flex items-center gap-1.5">
+                            <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                              <div className="h-full bg-blue-600 rounded-full" style={{ width: `${pct}%` }} />
+                            </div>
+                            <span className="text-[10px] font-mono font-bold text-slate-600 w-8 text-right">{pct}%</span>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+            <div className="px-4 py-3 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-center justify-between">
+              <h4 className="text-xs sm:text-sm font-black font-display">⚙️ สถิติการบันทึกข้อมูลแยกตามเครื่องจักร</h4>
+              <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded-md font-bold">{MACHINES.length} เครื่อง</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100 text-slate-700 text-[10px] font-black border-b border-slate-300">
+                    <th className="py-2 px-3 border-r border-slate-200">เครื่องจักร</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-blue-700">Seal Temp</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-emerald-700">OEE</th>
+                    <th className="py-2 px-2.5 border-r border-slate-200 text-right text-purple-700">ม้วนฟิล์ม</th>
+                    <th className="py-2 px-3 border-r border-slate-200 text-right">รวม</th>
+                    <th className="py-2 px-3 text-center">ตรวจ Seal ล่าสุด</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                  {MACHINES.map(m => {
+                    const mSeal = filteredSealStats.filter(r => r.machine === m.name);
+                    const mOee = filteredOeeStats.filter((r: any) => (r.machine ?? r['เครื่องจักร']) === m.name);
+                    const mFilm = filteredFilmStats.filter(fr => fr.machine === m.name);
+                    const tot = mSeal.length + mOee.length + mFilm.length;
+                    const latestSeal = mSeal[0];
+                    return (
+                      <tr key={m.id} className="hover:bg-emerald-50/40 even:bg-slate-50/60">
+                        <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: m.color }}></span>
+                            {m.name}
+                          </span>
+                        </td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-blue-700">{mSeal.length}</td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-emerald-700">{mOee.length}</td>
+                        <td className="py-2 px-2.5 border-r border-slate-200 text-right font-mono font-bold text-purple-700">{mFilm.length}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-slate-900">{tot}</td>
+                        <td className="py-2 px-3 text-center font-mono text-[10px] text-slate-600 whitespace-nowrap">
+                          {latestSeal ? formatDDMMYYYY(latestSeal.datetime) : '-'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* 14-Day Daily Activity Table */}
+        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-slate-800 to-slate-700 text-white flex items-center justify-between">
+            <h4 className="text-xs sm:text-sm font-black font-display">📅 สถิติการบันทึกรายวัน (14 วันล่าสุดที่มีข้อมูล)</h4>
+            <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded-md">Seal Temp / OEE / ม้วนฟิล์ม</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 text-[10px] font-black border-b border-slate-300">
+                  <th className="py-2 px-3 border-r border-slate-200">วันที่</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right text-blue-700">Seal Temp</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right text-emerald-700">OEE</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right text-purple-700">ม้วนฟิล์ม</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">รวมทั้งหมด</th>
+                  <th className="py-2 px-3 w-1/3">กราฟสัดส่วนรายวัน</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {dailyRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-6 text-center text-slate-400 font-semibold">
+                      ไม่พบข้อมูลการบันทึกตามเงื่อนไขที่เลือก
+                    </td>
+                  </tr>
+                ) : (
+                  dailyRows.map(([day, counts]) => {
+                    const tot = counts.seal + counts.oee + counts.film;
+                    return (
+                      <tr key={day} className="hover:bg-slate-50 even:bg-slate-50/50">
+                        <td className="py-2 px-3 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">{day}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-blue-700">{counts.seal}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-emerald-700">{counts.oee}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-purple-700">{counts.film}</td>
+                        <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-slate-900">{tot}</td>
+                        <td className="py-2 px-3">
+                          <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden flex">
+                            <div className="bg-blue-500 h-full" title={`Seal Temp: ${counts.seal}`} style={{ width: `${(counts.seal / maxDailyTotal) * 100}%` }} />
+                            <div className="bg-emerald-500 h-full" title={`OEE: ${counts.oee}`} style={{ width: `${(counts.oee / maxDailyTotal) * 100}%` }} />
+                            <div className="bg-purple-500 h-full" title={`ม้วนฟิล์ม: ${counts.film}`} style={{ width: `${(counts.film / maxDailyTotal) * 100}%` }} />
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
-      {/* Background Image */}
+      {/* Background Image (mountains-covered-fog.jpg) with slow ambient glassy drift */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: "url('./assets/aistudio/5153829_d0edf9c1.jpg')" }}
+        className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat animate-glass-bg"
+        style={{ backgroundImage: "url('./assets/aistudio/mountains-covered-fog_2e3c1e3e.jpg')" }}
       />
-      <div aria-hidden="true" className="fixed inset-0 z-0 pointer-events-none bg-white/10" />
+      {/* Subtle Atmospheric Glass Scrim & Refractive Ambient Orbs */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-b from-white/10 via-transparent to-sky-50/15"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-cyan-300/25 blur-3xl animate-glass-orb"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-sky-400/20 blur-3xl animate-glass-orb-alt"
+      />
+      <div
+        aria-hidden="true"
+        className="fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-indigo-300/20 blur-3xl animate-glass-orb"
+      />
 
       <div className="max-w-7xl mx-auto min-h-screen flex flex-col pb-24 md:pb-10 relative z-10">
-        {/* Main Header Navbar - Adjusted Font */}
-        <header className={`sticky top-0 z-50 backdrop-blur-xl border-b ${navbarBg}`}>
+        {/* Main Header Navbar - Frosted Glass */}
+        <header className={`sticky top-0 z-50 backdrop-blur-2xl border-b ${navbarBg}`}>
           <div className="max-w-7xl mx-auto px-4 md:px-6 py-2.5 flex items-center justify-between gap-4">
             {/* Redesigned Brand Identity */}
             <div
@@ -1824,7 +2959,7 @@ export default function App() {
             {/* Desktop Navigation Dock */}
             <nav
               onMouseLeave={() => setHoveredNav(null)}
-              className="hidden md:flex relative items-center p-1.5 rounded-2xl border border-slate-200/90 bg-slate-100/85 gap-1 shadow-inner"
+              className={`hidden md:flex relative items-center p-1.5 rounded-2xl border gap-1 shadow-inner ${navDockBg}`}
             >
               {[
                 {
@@ -1887,13 +3022,14 @@ export default function App() {
            ========================================================= */}
         {currentView === 'form' && (
           <motion.main
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
+            key="view-form"
+            initial={{ opacity: 0, y: 14, scale: 0.992, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
             className="flex-1 p-4 md:p-6 space-y-5"
           >
             {/* Active Context Banner */}
-            <section className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-5 transition-all duration-300 ${cardBg}`}>
+            <section className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen transition-all duration-300 ${cardBg}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
                 <div className="flex items-center gap-3">
                   <div
@@ -1955,35 +3091,35 @@ export default function App() {
                   <div
                     role="tablist"
                     aria-label="มุมมองบันทึกพารามิเตอร์"
-                    className={`p-1.5 rounded-2xl backdrop-blur-xl border shadow-glass grid grid-cols-2 gap-1.5 ${cardBg}`}
+                    className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
                   >
                     <button
                       type="button"
                       role="tab"
                       aria-selected={formSubTab === 'form'}
                       onClick={() => setFormSubTab('form')}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                         formSubTab === 'form'
                           ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                          : 'text-slate-600 hover:bg-slate-100/80'
+                          : 'text-slate-600 hover:bg-white/60'
                       }`}
                     >
-                      <ClipboardEdit className="w-4 h-4" />
-                      <span>บันทึกข้อมูล</span>
+                      <ClipboardEdit className="w-4 h-4 shrink-0" />
+                      <span className="truncate">บันทึกข้อมูล</span>
                     </button>
                     <button
                       type="button"
                       role="tab"
                       aria-selected={formSubTab === 'history'}
                       onClick={() => setFormSubTab('history')}
-                      className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                         formSubTab === 'history'
                           ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                          : 'text-slate-600 hover:bg-slate-100/80'
+                          : 'text-slate-600 hover:bg-white/60'
                       }`}
                     >
-                      <History className="w-4 h-4" />
-                      <span>ประวัติล่าสุด</span>
+                      <History className="w-4 h-4 shrink-0" />
+                      <span className="truncate">ประวัติล่าสุด</span>
                       <span
                         className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
                           formSubTab === 'history'
@@ -1994,7 +3130,29 @@ export default function App() {
                         {recentSealLogs.length}
                       </span>
                     </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={formSubTab === 'dashboard'}
+                      onClick={() => setFormSubTab('dashboard')}
+                      className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                        formSubTab === 'dashboard'
+                          ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                          : 'text-slate-600 hover:bg-white/60'
+                      }`}
+                    >
+                      <GaugeCircle className="w-4 h-4 shrink-0" />
+                      <span className="truncate">สถานะเครื่องจักร & แนวโน้ม</span>
+                    </button>
                   </div>
+
+                  <motion.div
+                    key={`form-sub-${formSubTab}`}
+                    initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                  >
+                  {formSubTab === 'dashboard' && renderMachineTrendDashboard()}
 
                   {formSubTab === 'history' && (() => {
                     const availableYears = FILTER_YEARS;
@@ -2170,112 +3328,119 @@ export default function App() {
                         </div>
                       ) : (
                         <div className="space-y-4">
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <div className="flex flex-col gap-2">
                             {filteredSeal.slice(0, sealVisibleCount).map((r, idx) => {
                               const m = MACHINES.find(item => item.name === r.machine) || { id: 1, name: r.machine, color: '#3b82f6' };
                               const ok = recordOk(r);
                               return (
                                 <article
                                   key={r.id || `seal-${idx}`}
-                                  className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-5 space-y-3 transition-all hover:shadow-lg ${cardBg}`}
+                                  className={`rounded-2xl backdrop-blur-xl border border-slate-200/90 overflow-hidden transition-all hover:shadow-md hover:border-blue-300 ${cardBg}`}
                                 >
-                                <div className="flex items-start justify-between gap-2 flex-wrap">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-bold text-white shadow-sm font-display"
-                                      style={{ backgroundColor: m.color }}
-                                    >
-                                      <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
-                                      {m.name}
-                                    </span>
-                                    <span className="px-2.5 py-1 rounded-xl text-xs font-semibold bg-slate-100 text-slate-700">
-                                      กะ {r.shift || '-'} • {r.shiftType === '12h' ? '12 ชม.' : '8 ชม.'}
-                                    </span>
-                                  </div>
-                                  <span
-                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold ${
-                                      ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                                    }`}
-                                  >
-                                    {ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                                    {ok ? 'ผ่านทั้งหมด' : 'มีรายการไม่ผ่าน'}
-                                  </span>
-                                </div>
+                                  {/* Row 1: Machine, Shift, Operator, Time, 4 Numeric Metrics, Status */}
+                                  <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-2 px-3 py-2 bg-slate-50/75 border-b border-slate-200/80">
+                                    <div className="lg:col-span-5 flex items-center gap-2 flex-wrap">
+                                      <span
+                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-xs font-display shrink-0"
+                                        style={{ backgroundColor: m.color }}
+                                      >
+                                        <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
+                                        {m.name}
+                                      </span>
+                                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 shrink-0">
+                                        กะ {r.shift || '-'} • {r.shiftType === '12h' ? '12 ชม.' : '8 ชม.'}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+                                        <UserCheck className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                        {r.operator || '-'}
+                                      </span>
+                                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                                        <Clock className="w-3 h-3 shrink-0" />
+                                        {formatDDMMYYYY(r.datetime)}
+                                      </span>
+                                    </div>
 
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-slate-500 border-b border-slate-100 pb-2">
-                                  <div className="flex items-center gap-1.5 font-medium text-slate-700">
-                                    <UserCheck className="w-3.5 h-3.5 text-blue-500" />
-                                    <span>{r.operator || '-'}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 font-mono">
-                                    <Clock className="w-3.5 h-3.5" />
-                                    <span>{formatDDMMYYYY(r.datetime)}</span>
-                                  </div>
-                                </div>
+                                    <div className="lg:col-span-6 grid grid-cols-4 divide-x divide-slate-200 bg-white rounded-xl border border-slate-200/90 py-1 text-center">
+                                      <div className="px-2">
+                                        <span className="text-[9px] text-slate-400 block leading-tight">ความเร็ว</span>
+                                        <span className="font-mono font-bold text-xs text-slate-800">
+                                          {r.speed ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">bag/m</span>
+                                        </span>
+                                      </div>
+                                      <div className="px-2">
+                                        <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลบน' : 'ซีลหน้า'}</span>
+                                        <span className={`font-mono font-bold text-xs ${r.tfStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                          {r.tempFront ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                        </span>
+                                      </div>
+                                      <div className="px-2">
+                                        <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลล่าง' : 'ซีลหลัง'}</span>
+                                        <span className={`font-mono font-bold text-xs ${r.tbStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                          {r.tempBack ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                        </span>
+                                      </div>
+                                      <div className="px-2">
+                                        <span className="text-[9px] text-slate-400 block leading-tight">ซีลกลาง</span>
+                                        <span className={`font-mono font-bold text-xs ${r.tmStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                          {r.tempMid ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                        </span>
+                                      </div>
+                                    </div>
 
-                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                                  <div className="p-2.5 rounded-2xl bg-slate-50/90 border border-slate-200/60">
-                                    <span className="text-[10px] text-slate-400 block">ความเร็ว</span>
-                                    <span className="font-mono font-bold text-sm text-slate-800">
-                                      {r.speed ?? '-'} <span className="text-[10px] font-sans font-normal text-slate-400">bag/m</span>
-                                    </span>
+                                    <div className="lg:col-span-1 flex justify-end">
+                                      <span
+                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                          ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                                        }`}
+                                      >
+                                        {ok ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                                        {ok ? 'ผ่านทั้งหมด' : 'ไม่ผ่าน'}
+                                      </span>
+                                    </div>
                                   </div>
-                                  <div className="p-2.5 rounded-2xl bg-slate-50/90 border border-slate-200/60">
-                                    <span className="text-[10px] text-slate-400 block">{m.id <= 2 ? 'ซีลบน' : 'ซีลหน้า'}</span>
-                                    <span className={`font-mono font-bold text-sm ${r.tfStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                      {r.tempFront ?? '-'} <span className="text-[10px] font-sans font-normal text-slate-400">°C</span>
-                                    </span>
-                                  </div>
-                                  <div className="p-2.5 rounded-2xl bg-slate-50/90 border border-slate-200/60">
-                                    <span className="text-[10px] text-slate-400 block">{m.id <= 2 ? 'ซีลล่าง' : 'ซีลหลัง'}</span>
-                                    <span className={`font-mono font-bold text-sm ${r.tbStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                      {r.tempBack ?? '-'} <span className="text-[10px] font-sans font-normal text-slate-400">°C</span>
-                                    </span>
-                                  </div>
-                                  <div className="p-2.5 rounded-2xl bg-slate-50/90 border border-slate-200/60">
-                                    <span className="text-[10px] text-slate-400 block">ซีลกลาง</span>
-                                    <span className={`font-mono font-bold text-sm ${r.tmStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                      {r.tempMid ?? '-'} <span className="text-[10px] font-sans font-normal text-slate-400">°C</span>
-                                    </span>
-                                  </div>
-                                </div>
 
-                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 text-[11px] bg-slate-50/80 p-2 rounded-2xl border border-slate-200/70">
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">🏷️ Lot No.</span>
-                                    {renderChecklistBadge(r.lot)}
-                                  </div>
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">🛠️ เทปล่อน</span>
-                                    {renderChecklistBadge(r.teflon)}
-                                  </div>
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">📦 Seal (บน)</span>
-                                    {renderChecklistBadge(r.packSealTop)}
-                                  </div>
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">📦 Seal (กลาง)</span>
-                                    {renderChecklistBadge(r.packSealMid)}
-                                  </div>
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">📦 Seal (ล่าง)</span>
-                                    {renderChecklistBadge(r.packSealBot)}
-                                  </div>
-                                  <div className="flex items-center justify-between bg-white px-2 py-1.5 rounded-xl border border-slate-100">
-                                    <span className="font-bold text-slate-700">🎯 รูเข็ม</span>
-                                    {renderChecklistBadge(r.hole)}
-                                  </div>
-                                </div>
+                                  {/* Row 2: 6 Checklist Columns + Notes */}
+                                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 px-3 py-1.5 bg-white/95 text-[11px]">
+                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 flex-1 border border-slate-200/80 rounded-xl bg-slate-50/50 overflow-hidden">
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">🏷️ Lot</span>
+                                        {renderChecklistBadge(r.lot)}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">🛠️ เทปล่อน</span>
+                                        {renderChecklistBadge(r.teflon)}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">📦 Seal บน</span>
+                                        {renderChecklistBadge(r.packSealTop)}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">📦 Seal กลาง</span>
+                                        {renderChecklistBadge(r.packSealMid)}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">📦 Seal ล่าง</span>
+                                        {renderChecklistBadge(r.packSealBot)}
+                                      </div>
+                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                        <span className="font-bold text-slate-600 truncate">🎯 รูเข็ม</span>
+                                        {renderChecklistBadge(r.hole)}
+                                      </div>
+                                    </div>
 
-                                {r.notes && (
-                                  <div className="px-3.5 py-2.5 rounded-2xl bg-blue-50/75 border border-blue-100 text-xs text-slate-600 flex items-start gap-2">
-                                    <MessageSquare className="w-3.5 h-3.5 text-blue-500 shrink-0 mt-0.5" />
-                                    <span>{r.notes}</span>
+                                    {r.notes && (
+                                      <div
+                                        title={r.notes}
+                                        className="px-2.5 py-1 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11px] text-slate-700 flex items-center gap-1.5 lg:max-w-[260px] shrink-0"
+                                      >
+                                        <MessageSquare className="w-3 h-3 text-blue-500 shrink-0" />
+                                        <span className="truncate">{r.notes}</span>
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                              </article>
-                            );
-                          })}
+                                </article>
+                              );
+                            })}
                           </div>
                           {filteredSeal.length > sealVisibleCount && (
                             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -2923,6 +4088,7 @@ export default function App() {
               </div>
                     </form>
                   )}
+                  </motion.div>
                 </>
               );
             })()}
@@ -2946,54 +4112,60 @@ export default function App() {
 
           return (
           <motion.main
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
+            key="view-oee"
+            initial={{ opacity: 0, y: 14, scale: 0.992, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
             className="flex-1 p-4 md:p-6"
           >
-            <div className="max-w-4xl mx-auto space-y-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg md:text-xl font-black flex items-center gap-2 font-display text-slate-900">
-                    <FileSpreadsheet className="w-6 h-6 text-emerald-600" /> บันทึกข้อมูล OEE และการผลิต (OEE Production Records)
-                  </h2>
-                  <p className="text-xs text-slate-500 font-semibold">บันทึกค่า Target, Actual, Good, Reject และ Breakdown Time แยกตามกะและเครื่องจักร</p>
+            <div className="w-full space-y-5">
+              <div className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen flex items-center justify-between ${cardBg}`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+                    <FileSpreadsheet className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-lg md:text-xl font-black font-display text-slate-900">
+                      บันทึกข้อมูล OEE และการผลิต (OEE Production Records)
+                    </h2>
+                    <p className="text-xs text-slate-500 font-semibold">บันทึกค่า Target, Actual, Good, Reject และ Breakdown Time แยกตามกะและเครื่องจักร</p>
+                  </div>
                 </div>
               </div>
 
-              {/* View Switcher Tabs (2 Tabs: บันทึกข้อมูล / ประวัติล่าสุด) */}
+              {/* View Switcher Tabs (3 Tabs: บันทึกข้อมูล / ประวัติล่าสุด / รายงาน OEE) */}
               <div
                 role="tablist"
                 aria-label="มุมมองบันทึก OEE"
-                className={`p-1.5 rounded-2xl backdrop-blur-xl border shadow-glass grid grid-cols-2 gap-1.5 ${cardBg}`}
+                className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={oeeSubTab === 'form'}
                   onClick={() => setOeeSubTab('form')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                     oeeSubTab === 'form'
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                      : 'text-slate-600 hover:bg-slate-100/80'
+                      : 'text-slate-600 hover:bg-white/60'
                   }`}
                 >
-                  <ClipboardEdit className="w-4 h-4" />
-                  <span>บันทึกข้อมูล</span>
+                  <ClipboardEdit className="w-4 h-4 shrink-0" />
+                  <span className="truncate">บันทึกข้อมูล</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={oeeSubTab === 'history'}
                   onClick={() => setOeeSubTab('history')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                     oeeSubTab === 'history'
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                      : 'text-slate-600 hover:bg-slate-100/80'
+                      : 'text-slate-600 hover:bg-white/60'
                   }`}
                 >
-                  <History className="w-4 h-4" />
-                  <span>ประวัติล่าสุด</span>
+                  <History className="w-4 h-4 shrink-0" />
+                  <span className="truncate">ประวัติล่าสุด</span>
                   <span
                     className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
                       oeeSubTab === 'history'
@@ -3004,7 +4176,29 @@ export default function App() {
                     {allOeeRecords.length}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={oeeSubTab === 'dashboard'}
+                  onClick={() => setOeeSubTab('dashboard')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                    oeeSubTab === 'dashboard'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                      : 'text-slate-600 hover:bg-white/60'
+                  }`}
+                >
+                  <Activity className="w-4 h-4 shrink-0" />
+                  <span className="truncate">รายงาน OEE</span>
+                </button>
               </div>
+
+              <motion.div
+                key={`oee-sub-${oeeSubTab}`}
+                initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              >
+              {oeeSubTab === 'dashboard' && renderOeeReportDashboard()}
 
               {oeeSubTab === 'form' && (
               <form onSubmit={handleOeeSubmit} className={`backdrop-blur-xl border rounded-3xl p-6 shadow-2xl space-y-6 ${cardBg}`}>
@@ -3604,103 +4798,94 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                          {oeeList.slice(0, oeeVisibleCount).map((item, idx) => {
-                            const r = item as any;
-                            const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
-                            const m = MACHINES.find(item => item.name === machineName) || { color: '#3b82f6', name: machineName };
-                            const shiftVal = r.shift ?? 'A';
-                            const shiftTypeVal = r.shiftType ?? r['shift duration type'] ?? '8h';
-                            const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
-                            const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? (r.datetime ? formatDDMMYYYY(r.datetime) : '-');
+                        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+                          <div className="overflow-x-auto max-h-[600px]">
+                            <table className="w-full text-left border-collapse text-[11px] font-sans">
+                              <thead>
+                                <tr className="text-white font-black uppercase text-[10px] tracking-wider sticky top-0 z-10 shadow">
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 whitespace-nowrap">📅 วันที่</th>
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 whitespace-nowrap">⚙️ เครื่องจักร</th>
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 text-center whitespace-nowrap">⏰ กะ</th>
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 whitespace-nowrap">👤 ผู้บันทึก</th>
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 text-right whitespace-nowrap">📈 OEE %</th>
+                                  <th className="p-2 bg-blue-600 border-r border-blue-500 text-right whitespace-nowrap">⚡ Perf %</th>
+                                  <th className="p-2 bg-purple-600 border-r border-purple-500 text-right whitespace-nowrap">Std</th>
+                                  <th className="p-2 bg-purple-600 border-r border-purple-500 text-right whitespace-nowrap">Set</th>
+                                  <th className="p-2 bg-purple-600 border-r border-purple-500 text-right whitespace-nowrap">Act</th>
+                                  <th className="p-2 bg-emerald-600 border-r border-emerald-500 text-right whitespace-nowrap">Target (kg)</th>
+                                  <th className="p-2 bg-emerald-600 border-r border-emerald-500 text-right whitespace-nowrap">Actual (kg)</th>
+                                  <th className="p-2 bg-emerald-600 border-r border-emerald-500 text-right whitespace-nowrap">Good (kg)</th>
+                                  <th className="p-2 bg-emerald-600 border-r border-emerald-500 text-right whitespace-nowrap">Reject (kg)</th>
+                                  <th className="p-2 bg-indigo-600 border-r border-indigo-500 text-right whitespace-nowrap">📊 ME %</th>
+                                  <th className="p-2 bg-indigo-600 border-r border-indigo-500 text-right whitespace-nowrap">⭐ Quality %</th>
+                                  <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">Plan</th>
+                                  <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">Run</th>
+                                  <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">BD</th>
+                                  <th className="p-2 bg-slate-700 whitespace-nowrap">💬 หมายเหตุ</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                                {oeeList.slice(0, oeeVisibleCount).map((item, idx) => {
+                                  const r = item as any;
+                                  const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
+                                  const m = MACHINES.find(item => item.name === machineName) || { color: '#3b82f6', name: machineName };
+                                  const shiftVal = r.shift ?? 'A';
+                                  const shiftTypeVal = r.shiftType ?? r['shift duration type'] ?? '8h';
+                                  const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
+                                  const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? (r.datetime ? formatDDMMYYYY(r.datetime) : '-');
 
-                            const planTimeVal = Number(r.planTime ?? (shiftTypeVal === '12h' ? 720 : 480));
-                            const bdVal = Number(r.breakdownMin ?? r.bd ?? 0);
-                            const runTimeVal = Number(r.runTime ?? Math.max(0, planTimeVal - bdVal));
-                            const speedStdVal = Number(r.speedStd ?? 34.67);
-                            const speedSetVal = Number(r.speedSet ?? 45.00);
-                            const speedActVal = Number(r.speed ?? r.speedActual ?? 42.00);
-                            const goodVal = Number(r.goodKg ?? r.good ?? 12500);
-                            const rejectVal = Number(r.rejectKg ?? r.reject ?? 0);
-                            const actualVal = Number(r.actualKg ?? r.actual ?? (goodVal + rejectVal));
-                            const targetVal = Number(r.targetKg ?? r.target ?? 15000);
+                                  const planTimeVal = Number(r.planTime ?? (shiftTypeVal === '12h' ? 720 : 480));
+                                  const bdVal = Number(r.breakdownMin ?? r.bd ?? 0);
+                                  const runTimeVal = Number(r.runTime ?? Math.max(0, planTimeVal - bdVal));
+                                  const speedStdVal = Number(r.speedStd ?? 34.67);
+                                  const speedSetVal = Number(r.speedSet ?? 45.00);
+                                  const speedActVal = Number(r.speed ?? r.speedActual ?? 42.00);
+                                  const goodVal = Number(r.goodKg ?? r.good ?? 12500);
+                                  const rejectVal = Number(r.rejectKg ?? r.reject ?? 0);
+                                  const actualVal = Number(r.actualKg ?? r.actual ?? (goodVal + rejectVal));
+                                  const targetVal = Number(r.targetKg ?? r.target ?? 15000);
 
-                            const mePct = Number(r['%ME'] ?? (planTimeVal > 0 ? (runTimeVal / planTimeVal) * 100 : 100));
-                            const perfPct = Number(r['%Perf'] ?? (speedSetVal > 0 ? (speedActVal / speedSetVal) * 100 : 100));
-                            const qualPct = Number(r['%Quality'] ?? (actualVal > 0 ? (goodVal / actualVal) * 100 : 100));
-                            const oeePct = Number(r['%OEE'] ?? ((mePct * perfPct * qualPct) / 10000));
+                                  const mePct = Number(r['%ME'] ?? (planTimeVal > 0 ? (runTimeVal / planTimeVal) * 100 : 100));
+                                  const perfPct = Number(r['%Perf'] ?? (speedSetVal > 0 ? (speedActVal / speedSetVal) * 100 : 100));
+                                  const qualPct = Number(r['%Quality'] ?? (actualVal > 0 ? (goodVal / actualVal) * 100 : 100));
+                                  const oeePct = Number(r['%OEE'] ?? ((mePct * perfPct * qualPct) / 10000));
 
-                            return (
-                              <div key={r.id || `oee-${idx}`} className={`backdrop-blur-xl border rounded-3xl p-4 shadow-glass ${cardBg} space-y-2.5`}>
-                              <div className="flex items-center justify-between border-b pb-2 border-slate-100">
-                                <div className="flex items-center gap-2">
-                                  <span className="w-3 h-3 rounded-full" style={{ backgroundColor: m.color }}></span>
-                                  <span className="font-black text-xs font-display text-slate-900">{machineName}</span>
-                                </div>
-                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-500/20 text-blue-800">
-                                  กะ {shiftVal} ({shiftTypeVal})
-                                </span>
-                              </div>
-
-                              <div className="text-[11px] text-slate-600 font-semibold flex items-center justify-between">
-                                <span>📅 {reportDateVal}</span>
-                                <span>👤 ผู้บันทึก: {operatorVal}</span>
-                              </div>
-
-                              {/* Time & Speed Grid */}
-                              <div className="grid grid-cols-3 gap-1 text-[10px] font-mono font-bold bg-slate-50 p-2 rounded-xl border border-slate-200">
-                                <div className="text-center bg-white p-1 rounded border">Plan: {planTimeVal}m</div>
-                                <div className="text-center bg-white p-1 rounded border">Run: {runTimeVal}m</div>
-                                <div className="text-center bg-white p-1 rounded border text-amber-700">BD: {bdVal}m</div>
-                                <div className="text-center bg-white p-1 rounded border">Std: {speedStdVal}</div>
-                                <div className="text-center bg-white p-1 rounded border">Set: {speedSetVal}</div>
-                                <div className="text-center bg-white p-1 rounded border text-blue-700">Act: {speedActVal}</div>
-                              </div>
-
-                              {/* Output kg Grid */}
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px] font-mono font-bold">
-                                <div className="bg-blue-50 p-1.5 rounded-xl border border-blue-200 text-center">
-                                  <span className="text-[9px] text-blue-800 block">Target</span>
-                                  {Math.round(targetVal).toLocaleString()} kg
-                                </div>
-                                <div className="bg-slate-100 p-1.5 rounded-xl border border-slate-300 text-center">
-                                  <span className="text-[9px] text-slate-600 block">Actual</span>
-                                  {Math.round(actualVal).toLocaleString()} kg
-                                </div>
-                                <div className="bg-emerald-50 p-1.5 rounded-xl border border-emerald-200 text-center">
-                                  <span className="text-[9px] text-emerald-800 block">Good</span>
-                                  {Math.round(goodVal).toLocaleString()} kg
-                                </div>
-                                <div className="bg-rose-50 p-1.5 rounded-xl border border-rose-200 text-center">
-                                  <span className="text-[9px] text-rose-800 block">Reject</span>
-                                  {Math.round(rejectVal).toLocaleString()} kg
-                                </div>
-                              </div>
-
-                              {/* Percentages Bar */}
-                              <div className="grid grid-cols-4 gap-1 text-[10px] font-mono font-black text-center bg-indigo-50/70 p-2 rounded-xl border border-indigo-200">
-                                <div>
-                                  <span className="text-[9px] text-indigo-700 block">OEE</span>
-                                  {oeePct.toFixed(1)}%
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-indigo-700 block">Perf</span>
-                                  {perfPct.toFixed(1)}%
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-indigo-700 block">ME</span>
-                                  {mePct.toFixed(1)}%
-                                </div>
-                                <div>
-                                  <span className="text-[9px] text-indigo-700 block">Quality</span>
-                                  {qualPct.toFixed(1)}%
-                                </div>
-                              </div>
-
-                              {r.notes && <div className="text-xs text-slate-700 bg-slate-100 p-2 rounded-lg border">หมายเหตุ: {r.notes}</div>}
-                            </div>
-                          );
-                        })}
+                                  return (
+                                    <tr key={r.id || `oee-${idx}`} className="hover:bg-blue-50/40 even:bg-slate-50/60 transition-colors text-slate-700">
+                                      <td className="p-2 border-r border-slate-200 font-mono font-bold text-slate-800 whitespace-nowrap">{reportDateVal}</td>
+                                      <td className="p-2 border-r border-slate-200 whitespace-nowrap">
+                                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-900 font-display">
+                                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: m.color }}></span>
+                                          {machineName}
+                                        </span>
+                                      </td>
+                                      <td className="p-2 border-r border-slate-200 text-center whitespace-nowrap">
+                                        <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-blue-50 text-blue-800 border border-blue-200/80">
+                                          {shiftVal} ({shiftTypeVal})
+                                        </span>
+                                      </td>
+                                      <td className="p-2 border-r border-slate-200 font-semibold text-slate-800 whitespace-nowrap">{operatorVal}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{renderPctBadge(oeePct)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{renderPctBadge(perfPct)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{speedStdVal.toFixed(1)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{speedSetVal.toFixed(1)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-bold text-blue-700 whitespace-nowrap">{speedActVal.toFixed(1)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-semibold whitespace-nowrap">{Math.round(targetVal).toLocaleString()}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-semibold whitespace-nowrap">{Math.round(actualVal).toLocaleString()}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">{Math.round(goodVal).toLocaleString()}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-bold text-rose-700 whitespace-nowrap">{Math.round(rejectVal).toLocaleString()}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{renderPctBadge(mePct)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{renderPctBadge(qualPct)}</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{planTimeVal}m</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{runTimeVal}m</td>
+                                      <td className="p-2 border-r border-slate-200 text-right font-mono font-bold text-amber-700 whitespace-nowrap">{bdVal}m</td>
+                                      <td className="p-2 text-slate-600 max-w-[180px] truncate" title={r.notes || ''}>{r.notes || '-'}</td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
                         </div>
                         {oeeList.length > oeeVisibleCount && (
                           <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -3725,6 +4910,7 @@ export default function App() {
                   </section>
                 );
               })()}
+              </motion.div>
             </div>
           </motion.main>
           );
@@ -3735,54 +4921,60 @@ export default function App() {
            ========================================================= */}
         {currentView === 'film' && (
           <motion.main
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
+            key="view-film"
+            initial={{ opacity: 0, y: 14, scale: 0.992, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
             className="flex-1 p-4 md:p-6"
           >
-            <div className="max-w-4xl mx-auto space-y-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg md:text-xl font-black flex items-center gap-2 font-display text-slate-900">
-                    <svg className="w-6 h-6 text-purple-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><line x1="12" y1="3" x2="12" y2="8.5"/></svg> บันทึกการตรวจสอบม้วนฟิล์ม (Film Roll Inspection)
-                  </h2>
-                  <p className="text-xs text-slate-500 font-semibold">ตรวจสอบคุณภาพ Lot ฟิล์ม ผู้ผลิต Supplier (TG / S&S) เวลาเปลี่ยน และรูปถ่ายป้าย Tag</p>
+            <div className="w-full space-y-5">
+              <div className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen flex items-center justify-between ${cardBg}`}>
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-purple-500/15 text-purple-600 flex items-center justify-center shrink-0">
+                    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><line x1="12" y1="3" x2="12" y2="8.5"/></svg>
+                  </div>
+                  <div>
+                    <h2 className="text-lg md:text-xl font-black font-display text-slate-900">
+                      บันทึกการตรวจสอบม้วนฟิล์ม (Film Roll Inspection)
+                    </h2>
+                    <p className="text-xs text-slate-500 font-semibold">ตรวจสอบคุณภาพ Lot ฟิล์ม ผู้ผลิต Supplier (TG / S&S) เวลาเปลี่ยน และรูปถ่ายป้าย Tag</p>
+                  </div>
                 </div>
               </div>
 
-              {/* View Switcher Tabs (2 Tabs: บันทึกข้อมูล / ประวัติล่าสุด) */}
+              {/* View Switcher Tabs (3 Tabs: บันทึกข้อมูล / ประวัติล่าสุด / แดชบอร์ดม้วนฟิล์ม) */}
               <div
                 role="tablist"
                 aria-label="มุมมองบันทึกม้วนฟิล์ม"
-                className={`p-1.5 rounded-2xl backdrop-blur-xl border shadow-glass grid grid-cols-2 gap-1.5 ${cardBg}`}
+                className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
               >
                 <button
                   type="button"
                   role="tab"
                   aria-selected={filmSubTab === 'form'}
                   onClick={() => setFilmSubTab('form')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                     filmSubTab === 'form'
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                      : 'text-slate-600 hover:bg-slate-100/80'
+                      : 'text-slate-600 hover:bg-white/60'
                   }`}
                 >
-                  <ClipboardEdit className="w-4 h-4" />
-                  <span>บันทึกข้อมูล</span>
+                  <ClipboardEdit className="w-4 h-4 shrink-0" />
+                  <span className="truncate">บันทึกข้อมูล</span>
                 </button>
                 <button
                   type="button"
                   role="tab"
                   aria-selected={filmSubTab === 'history'}
                   onClick={() => setFilmSubTab('history')}
-                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-sm font-semibold transition-all duration-200 font-display ${
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                     filmSubTab === 'history'
                       ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                      : 'text-slate-600 hover:bg-slate-100/80'
+                      : 'text-slate-600 hover:bg-white/60'
                   }`}
                 >
-                  <History className="w-4 h-4" />
-                  <span>ประวัติล่าสุด</span>
+                  <History className="w-4 h-4 shrink-0" />
+                  <span className="truncate">ประวัติล่าสุด</span>
                   <span
                     className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
                       filmSubTab === 'history'
@@ -3793,7 +4985,29 @@ export default function App() {
                     {filmRecords.length}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={filmSubTab === 'dashboard'}
+                  onClick={() => setFilmSubTab('dashboard')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                    filmSubTab === 'dashboard'
+                      ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                      : 'text-slate-600 hover:bg-white/60'
+                  }`}
+                >
+                  <TrendingUp className="w-4 h-4 shrink-0" />
+                  <span className="truncate">แดชบอร์ดม้วนฟิล์ม</span>
+                </button>
               </div>
+
+              <motion.div
+                key={`film-sub-${filmSubTab}`}
+                initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+                animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+              >
+              {filmSubTab === 'dashboard' && renderFilmDashboard()}
 
               {filmSubTab === 'form' && (
               <div className={`backdrop-blur-xl border rounded-3xl shadow-2xl overflow-hidden ${cardBg}`}>
@@ -4241,65 +5455,110 @@ export default function App() {
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                          {filteredFilmRecs.slice(0, filmVisibleCount).map(fr => (
-                          <div key={fr.id} className={`backdrop-blur-xl border rounded-3xl p-4 shadow-glass ${cardBg} flex items-center justify-between gap-3`}>
-                            <div className="space-y-1.5">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-black text-xs text-slate-900">{fr.machine || 'เครื่องบรรจุ'}</span>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-800">Supplier: {fr.supplier}</span>
-                                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800">กะ {fr.shift} ({fr.shiftType})</span>
-                              </div>
-                              <div className="text-[11px] text-slate-600 font-semibold">
-                                📅 วันที่: {fr.filmDate || '-'} | ⏰ เวลาเปลี่ยน: {fr.changeTime || '-'}
-                              </div>
-                              <div className="text-[11px] text-slate-600 font-semibold">
-                                👤 ผู้บันทึก: {fr.operator}
-                              </div>
-                            </div>
-                            {fr.tagPhoto && (() => {
-                              const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
-                              const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
-                              return (
-                                <div
-                                  onClick={() => setPreviewFilmPhoto({
-                                    url: resolvedSrc,
-                                    title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`
-                                  })}
-                                  title="คลิกเพื่อดูรูปขนาดใหญ่"
-                                  className="w-16 h-16 rounded-xl overflow-hidden border border-purple-300 shrink-0 bg-purple-50 shadow-sm cursor-pointer hover:ring-2 hover:ring-purple-400 transition relative flex items-center justify-center"
-                                >
-                                  <img
-                                    src={resolvedSrc}
-                                    alt="Film Roll Tag"
-                                    referrerPolicy="no-referrer"
-                                    loading="lazy"
-                                    onError={(e) => {
-                                      const img = e.currentTarget;
-                                      const step = img.dataset.fallbackStep || '0';
-                                      if (driveId && step === '0') {
-                                        img.dataset.fallbackStep = '1';
-                                        img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
-                                      } else if (driveId && step === '1') {
-                                        img.dataset.fallbackStep = '2';
-                                        img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
-                                      } else {
-                                        img.style.display = 'none';
-                                        const fallbackEl = img.nextElementSibling as HTMLElement | null;
-                                        if (fallbackEl) fallbackEl.style.display = 'flex';
-                                      }
-                                    }}
-                                    className="w-full h-full object-cover"
-                                  />
-                                  <div style={{ display: 'none' }} className="w-full h-full items-center justify-center flex-col gap-0.5 text-purple-400 bg-purple-50 p-1 text-center">
-                                    <Camera className="w-5 h-5" />
-                                    <span className="text-[8px] font-bold leading-tight">ดูรูปไม่ได้</span>
-                                  </div>
-                                </div>
-                              );
-                            })()}
+                        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left border-collapse text-xs">
+                              <thead>
+                                <tr className="bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 text-white text-[11px] font-black uppercase tracking-wide">
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 whitespace-nowrap">⚙️ เครื่องจักร</th>
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">🏭 Supplier</th>
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">⏰ กะ</th>
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">📅 วันที่เปลี่ยน</th>
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">🕒 เวลาเปลี่ยน</th>
+                                  <th className="py-2.5 px-3 border-r border-purple-500/60 whitespace-nowrap">👤 ผู้บันทึก</th>
+                                  <th className="py-2.5 px-3 text-center whitespace-nowrap">📷 รูป Tag</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                                {filteredFilmRecs.slice(0, filmVisibleCount).map((fr, idx) => {
+                                  const m = MACHINES.find(item => item.name === fr.machine);
+                                  return (
+                                    <tr
+                                      key={fr.id || `film-${idx}`}
+                                      className="hover:bg-purple-50/50 even:bg-slate-50/60 transition-colors"
+                                    >
+                                      <td className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">
+                                        <span
+                                          className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-xs font-display"
+                                          style={{ backgroundColor: m?.color || '#9333ea' }}
+                                        >
+                                          <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
+                                          {fr.machine || 'เครื่องบรรจุ'}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 border-r border-slate-200 text-center whitespace-nowrap">
+                                        <span className="px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-100 text-purple-800 border border-purple-200/80">
+                                          {fr.supplier || '-'}
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 border-r border-slate-200 text-center whitespace-nowrap">
+                                        <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200/80">
+                                          กะ {fr.shift || '-'} ({fr.shiftType || '8h'})
+                                        </span>
+                                      </td>
+                                      <td className="py-2 px-3 border-r border-slate-200 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
+                                        {fr.filmDate || '-'}
+                                      </td>
+                                      <td className="py-2 px-3 border-r border-slate-200 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
+                                        {fr.changeTime || '-'}
+                                      </td>
+                                      <td className="py-2 px-3 border-r border-slate-200 font-semibold text-slate-700 whitespace-nowrap">
+                                        {fr.operator || '-'}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-center whitespace-nowrap">
+                                        {fr.tagPhoto ? (() => {
+                                          const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
+                                          const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
+                                          return (
+                                            <button
+                                              type="button"
+                                              onClick={() => setPreviewFilmPhoto({
+                                                url: resolvedSrc,
+                                                title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`
+                                              })}
+                                              title="คลิกเพื่อดูรูปขนาดใหญ่"
+                                              className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
+                                            >
+                                              <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
+                                                <img
+                                                  src={resolvedSrc}
+                                                  alt="Film Roll Tag"
+                                                  referrerPolicy="no-referrer"
+                                                  loading="lazy"
+                                                  onError={(e) => {
+                                                    const img = e.currentTarget;
+                                                    const step = img.dataset.fallbackStep || '0';
+                                                    if (driveId && step === '0') {
+                                                      img.dataset.fallbackStep = '1';
+                                                      img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
+                                                    } else if (driveId && step === '1') {
+                                                      img.dataset.fallbackStep = '2';
+                                                      img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
+                                                    } else {
+                                                      img.style.display = 'none';
+                                                      const fallbackEl = img.nextElementSibling as HTMLElement | null;
+                                                      if (fallbackEl) fallbackEl.style.display = 'flex';
+                                                    }
+                                                  }}
+                                                  className="w-full h-full object-cover"
+                                                />
+                                                <div style={{ display: 'none' }} className="w-full h-full items-center justify-center text-purple-400 bg-purple-50">
+                                                  <Camera className="w-3.5 h-3.5" />
+                                                </div>
+                                              </div>
+                                              <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
+                                            </button>
+                                          );
+                                        })() : (
+                                          <span className="text-[11px] text-slate-400 font-medium">-</span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
                           </div>
-                        ))}
                         </div>
                         {filteredFilmRecs.length > filmVisibleCount && (
                           <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
@@ -4324,6 +5583,7 @@ export default function App() {
                   </section>
                 );
               })()}
+              </motion.div>
             </div>
           </motion.main>
         )}
@@ -4333,26 +5593,41 @@ export default function App() {
            ========================================================= */}
         {currentView === 'dashboard' && (
           <motion.main
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
+            key="view-dashboard"
+            initial={{ opacity: 0, y: 14, scale: 0.992, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
+            transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
             className="flex-1 p-4 md:p-6 space-y-6"
           >
-            {/* Dashboard Sub-Tab Switcher (2 Tabs) */}
+            {/* Dashboard Sub-Tab Switcher (3 Tabs: สถิติการบันทึกข้อมูล / สถานะเครื่องจักร & แนวโน้ม / รายงาน OEE) */}
             <div
               role="tablist"
               aria-label="มุมมองแดชบอร์ด"
-              className={`p-1.5 rounded-2xl backdrop-blur-xl border shadow-glass grid grid-cols-2 gap-1.5 max-w-4xl mx-auto ${cardBg}`}
+              className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 max-w-5xl mx-auto ${cardBg}`}
             >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={dashSubTab === 'stats'}
+                onClick={() => setDashSubTab('stats')}
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                  dashSubTab === 'stats'
+                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
+                    : 'text-slate-600 hover:bg-white/60'
+                }`}
+              >
+                <ClipboardList className="w-4 h-4 shrink-0" />
+                <span className="truncate">สถิติการบันทึกข้อมูล</span>
+              </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={dashSubTab === 'machine'}
                 onClick={() => setDashSubTab('machine')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                   dashSubTab === 'machine'
                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                    : 'text-slate-600 hover:bg-slate-100/80'
+                    : 'text-slate-600 hover:bg-white/60'
                 }`}
               >
                 <GaugeCircle className="w-4 h-4 shrink-0" />
@@ -4363,10 +5638,10 @@ export default function App() {
                 role="tab"
                 aria-selected={dashSubTab === 'overall'}
                 onClick={() => setDashSubTab('overall')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
+                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
                   dashSubTab === 'overall'
                     ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                    : 'text-slate-600 hover:bg-slate-100/80'
+                    : 'text-slate-600 hover:bg-white/60'
                 }`}
               >
                 <Activity className="w-4 h-4 shrink-0" />
@@ -4374,448 +5649,18 @@ export default function App() {
               </button>
             </div>
 
-            {dashSubTab === 'machine' && (
-              <>
-            {/* Machine Selector Dropdown for Dashboard */}
-            <div className="flex items-center gap-2">
-              <div className="relative w-full max-w-sm">
-                <Factory className="absolute left-3.5 top-3.5 w-4 h-4 text-blue-600 pointer-events-none" />
-                <select
-                  value={selectedMachine}
-                  onChange={e => setSelectedMachine(Number(e.target.value))}
-                  className={`w-full border rounded-xl py-2.5 pl-10 pr-4 text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-sm ${inputBg}`}
-                >
-                  {MACHINES.map(m => {
-                    const emojis = ['🤖', '⚙️', '⚡', '🚀', '🔮', '📦', '🌟'];
-                    const emoji = emojis[(m.id - 1) % emojis.length];
-                    return (
-                      <option key={m.id} value={m.id}>
-                        {emoji} {m.name}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-            </div>
+            <motion.div
+              key={`dash-sub-${dashSubTab}`}
+              initial={{ opacity: 0, y: 10, filter: 'blur(4px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+            >
+            {dashSubTab === 'stats' && renderDataEntryStatsDashboard()}
 
-            {/* Machine Health Indicator */}
-            <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg flex flex-col sm:flex-row items-center justify-between gap-4 ${cardBg}`}>
-              <div className="flex items-center gap-3 w-full sm:w-auto">
-                <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shrink-0 ${dashMachineHealth === 'good' ? 'bg-emerald-500 shadow-emerald-500/30' : dashMachineHealth === 'bad' ? 'bg-rose-500 shadow-rose-500/30' : 'bg-amber-500 shadow-amber-500/30'}`}>
-                  <ShieldCheck className="w-6 h-6 animate-pulse" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black font-display text-slate-900">Machine Health Status: {activeMachineObj.name}</h3>
-                    <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono uppercase shadow-sm ${dashMachineHealth === 'good' ? 'bg-emerald-500/20 text-emerald-800 border border-emerald-500/40' : dashMachineHealth === 'bad' ? 'bg-rose-500/20 text-rose-800 border border-rose-500/40' : 'bg-amber-500/25 text-amber-800 border border-amber-500/40'}`}>
-                      {dashMachineHealth === 'good' ? '● GREEN (Healthy)' : dashMachineHealth === 'bad' ? '● RED (Attention Required)' : '● YELLOW (No Data)'}
-                    </span>
-                  </div>
-                  <p className={`text-xs font-semibold mt-0.5 ${textMuted}`}>
-                    {dashLatestRecord ? `ตรวจสอบล่าสุด: ${formatDDMMYYYY(dashLatestRecord.datetime)} | กะ ${dashLatestRecord.shift} (${dashLatestRecord.operator})` : 'ยังไม่มีประวัติการตรวจเช็คในระบบสำหรับเครื่องนี้'}
-                  </p>
-                </div>
-              </div>
+            {dashSubTab === 'machine' && renderMachineTrendDashboard()}
 
-              <div className="flex items-center gap-2 self-stretch sm:self-center justify-end shrink-0">
-                <div className={`px-3.5 py-2 rounded-xl border text-xs font-black flex items-center gap-1.5 shadow-inner ${dashMachineHealth === 'good' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : dashMachineHealth === 'bad' ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-700 border-amber-200'}`}>
-                  {dashMachineHealth === 'good' ? '✔ เครื่องจักรพร้อมปฏิบัติงาน 100%' : dashMachineHealth === 'bad' ? '✘ ตรวจพบความผิดปกติในรอบล่าสุด' : '⚠️ รอการตรวจสอบครั้งแรก'}
-                </div>
-              </div>
-            </div>
-
-            {/* Maintenance & Predictive Alert Section */}
-            {(() => {
-              const insight = getMaintenanceInsights(activeMachineObj.name, records);
-              return (
-                <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg} border-l-4 ${insight.level === 'critical' ? 'border-l-rose-600 bg-rose-50/50' : insight.level === 'warning' ? 'border-l-amber-500 bg-amber-50/50' : 'border-l-emerald-500 bg-emerald-50/50'}`}>
-                  <div className="flex items-start gap-3">
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${insight.level === 'critical' ? 'bg-rose-600' : insight.level === 'warning' ? 'bg-amber-500' : 'bg-emerald-600'}`}>
-                      {insight.level === 'critical' ? <ShieldAlert className="w-5 h-5 animate-bounce" /> : insight.level === 'warning' ? <ShieldAlert className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
-                    </div>
-                    <div>
-                      <h4 className="text-xs md:text-sm font-black text-slate-900 font-display flex items-center gap-2">
-                        <span>Maintenance & Predictive Alert: {activeMachineObj.name}</span>
-                        <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-black ${insight.level === 'critical' ? 'bg-rose-600 text-white' : insight.level === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
-                          {insight.level.toUpperCase()}
-                        </span>
-                      </h4>
-                      <p className="text-xs font-bold text-slate-800 mt-1">{insight.title}</p>
-                      <p className="text-xs font-semibold text-slate-600 mt-0.5">{insight.advice}</p>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Unified 2x2 Dashboard Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg}`}>
-                <h3 className="text-xs md:text-sm font-black flex items-center gap-2 mb-3 font-display text-slate-900">
-                  <GaugeCircle className="w-4 h-4 text-blue-600" /> แนวโน้มความเร็วบรรจุ Speed (bag/min)
-                </h3>
-                <div className="h-60 relative">
-                  <canvas ref={speedChartRef}></canvas>
-                </div>
-              </div>
-
-              <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg}`}>
-                <h3 className="text-xs md:text-sm font-black flex items-center gap-2 mb-3 font-display text-slate-900">
-                  <Thermometer className="w-4 h-4 text-amber-500" /> แนวโน้มค่าอุณหภูมิความร้อน (°C)
-                </h3>
-                <div className="h-60 relative">
-                  <canvas ref={tempChartRef}></canvas>
-                </div>
-              </div>
-            </div>
-
-              </>
-            )}
-
-            {dashSubTab === 'overall' && (
-              <>
-            {/* Section Divider: Overall Operator & Machine Performance */}
-            <div className="pt-1 pb-1">
-              <div className="relative flex items-center justify-center">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t-2 border-blue-300"></div>
-                </div>
-                <div className="relative bg-white px-4 py-1.5 rounded-full border border-blue-300 shadow-sm text-xs font-black text-blue-900 flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-blue-600" />
-                  <span>รายงานภาพรวมวัดประสิทธิผลโดยรวมของเครื่องบรรจุ (Operator & Machine Overall Performance)</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Operator & Machine Performance Table Card */}
-            {(() => {
-              const recordOperators = Array.from(new Set(filteredDashRecords.map(r => r.operator).filter(Boolean)));
-              const activeOperators = recordOperators.length > 0 ? recordOperators : INSPECTORS.map(i => i.name);
-              
-              const displayOperators = activeOperators.filter(opName => {
-                if (dashFilterOperator !== 'all' && opName !== dashFilterOperator) return false;
-                return true;
-              });
-
-              return (
-                <div className={`backdrop-blur-xl border rounded-2xl shadow-xl overflow-hidden ${cardBg}`}>
-                  {/* Header & Filter Controls Bar */}
-                  <div className="bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 text-white p-4 shadow-md space-y-3">
-                    <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                      <div>
-                        <h3 className="text-sm md:text-base font-black font-display flex items-center gap-2">
-                          <FileSpreadsheet className="w-5 h-5 text-blue-200" /> Dashboard - Operator & Machine Performance
-                        </h3>
-                        <p className="text-[11px] text-blue-100 font-semibold mt-0.5">รายงานวิเคราะห์ประสิทธิภาพเครื่องบรรจุและผู้ปฏิบัติงานจาก Google Sheet (OEE_logs)</p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                        <button
-                          type="button"
-                          onClick={handleSyncFromGoogleSheets}
-                          disabled={isSyncingSheets}
-                          className="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm border border-white/25 disabled:opacity-60"
-                        >
-                          <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-                          {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleExportDashboardExcel}
-                          className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm"
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5" /> ส่งออก Excel
-                        </button>
-                        <span className="text-[10px] font-mono bg-white/20 px-2.5 py-1.5 rounded-lg font-bold">
-                          Matched Records: {filteredDashRecords.length} / {records.length}
-                        </span>
-                        {(dashFilterDate || dashFilterShift !== 'all' || dashFilterOperator !== 'all' || dashFilterMachine !== 'all') && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDashFilterDate('');
-                              setDashFilterShift('all');
-                              setDashFilterOperator('all');
-                              setDashFilterMachine('all');
-                            }}
-                            className="text-[10px] bg-rose-500 hover:bg-rose-600 text-white font-bold px-2.5 py-1.5 rounded-lg transition"
-                          >
-                            ล้างตัวกรอง ✕
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Filter Controls Row (5 Filters: Date, Shift, Operator, Machine, ViewMode) */}
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-slate-800 pt-0.5">
-                      {/* Filter 1: DayStart (Date) */}
-                      <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
-                        <div className="flex items-center justify-between">
-                          <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
-                            <span>📅 DayStart (วันที่)</span>
-                          </label>
-                          <button
-                            type="button"
-                            onClick={() => setDashFilterDate(dashFilterDate ? '' : new Date().toISOString().slice(0, 10))}
-                            className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${!dashFilterDate ? 'bg-blue-600 text-white border-blue-700 shadow-xs' : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'}`}
-                          >
-                            {!dashFilterDate ? '✓ All (ทั้งหมด)' : 'All'}
-                          </button>
-                        </div>
-                        <input
-                          type="date"
-                          value={dashFilterDate}
-                          onChange={e => setDashFilterDate(e.target.value)}
-                          className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono"
-                        />
-                      </div>
-
-                      {/* Filter 2: Shift */}
-                      <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
-                        <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
-                          <span>⏰ Shift (กะการทำงาน)</span>
-                        </label>
-                        <select
-                          value={dashFilterShift}
-                          onChange={e => setDashFilterShift(e.target.value)}
-                          className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          <option value="all">All (ทุกกะ)</option>
-                          <option value="A">Shift A (กะ A)</option>
-                          <option value="B">Shift B (กะ B)</option>
-                          <option value="C">Shift C (กะ C)</option>
-                        </select>
-                      </div>
-
-                      {/* Filter 3: Operator */}
-                      <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
-                        <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
-                          <span>👤 Operator (ผู้ปฏิบัติงาน)</span>
-                        </label>
-                        <select
-                          value={dashFilterOperator}
-                          onChange={e => setDashFilterOperator(e.target.value)}
-                          className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          <option value="all">All (ทั้งหมด)</option>
-                          {INSPECTORS.map(ins => (
-                            <option key={ins.name} value={ins.name}>
-                              {ins.emoji} {ins.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* Filter 4: MachineName */}
-                      <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5">
-                        <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
-                          <span>⚙️ MachineName (เครื่องบรรจุ)</span>
-                        </label>
-                        <select
-                          value={dashFilterMachine}
-                          onChange={e => setDashFilterMachine(e.target.value)}
-                          className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          <option value="all">All (ทุกเครื่อง)</option>
-                          {MACHINES.map(m => (
-                            <option key={m.id} value={m.name}>
-                              ⚙️ {m.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      {/* Filter 5: View Mode */}
-                      <div className="bg-white/95 rounded-lg p-1.5 border border-blue-200 shadow-sm flex flex-col gap-0.5 col-span-2 sm:col-span-1">
-                        <label className="text-[9px] font-black text-blue-900 flex items-center gap-1 font-display">
-                          <span>📊 View Mode (มุมมองรายงาน)</span>
-                        </label>
-                        <select
-                          value={dashViewMode}
-                          onChange={e => setDashViewMode(e.target.value as any)}
-                          className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
-                        >
-                          <option value="operator">👤 พนักงาน + เครื่อง</option>
-                          <option value="machineOnly">🏭 เฉพาะเครื่องจักร</option>
-                          <option value="operatorOnly">👨‍💼 เฉพาะพนักงาน</option>
-                        </select>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Table Container */}
-                  <div className="overflow-x-auto max-h-[500px]">
-                    <table className="w-full text-left border-collapse text-[11px] font-sans">
-                      <thead>
-                        <tr className="text-white font-black uppercase text-[10px] tracking-wider sticky top-0 z-10 shadow">
-                          <th className="p-2.5 bg-blue-600 border-r border-blue-500">👤 Operator / Machine</th>
-                          <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">📈 OEE %</th>
-                          <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">⚡ Perf %</th>
-                          <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⏱️ Speed Std.</th>
-                          <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⚙️ Speed Set</th>
-                          <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">🚀 Speed Act.</th>
-                          <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">🎯 Target (kg)</th>
-                          <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">📦 Actual (kg)</th>
-                          <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">✨ Good (kg)</th>
-                          <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">⚠️ Reject (kg)</th>
-                          <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">📊 ME %</th>
-                          <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">⭐ Quality %</th>
-                          <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">📅 Plan Time</th>
-                          <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">⏳ Run Time</th>
-                          <th className="p-2.5 text-right bg-amber-600">🔧 BD (Min)</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-200">
-                        {(() => {
-                          if (dashViewMode === 'machineOnly') {
-                            const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine);
-                            if (machineList.length === 0) {
-                              return (
-                                <tr>
-                                  <td colSpan={15} className="p-8 text-center text-slate-500 font-semibold bg-slate-50">
-                                    ⚠️ ไม่พบข้อมูลเครื่องจักรตามเงื่อนไขการกรองที่เลือก
-                                  </td>
-                                </tr>
-                              );
-                            }
-                            return machineList.map((mRow) => (
-                              <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700 font-bold bg-white">
-                                <td className="p-2.5 border-r border-slate-200 font-semibold flex items-center gap-1.5 font-display">
-                                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span> ⚙️ {mRow.name}
-                                </td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
-                                <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
-                              </tr>
-                            ));
-                          }
-
-                          const operatorDataList = displayOperators
-                            .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
-                            .filter(d => d.machineRows.length > 0);
-
-                          if (operatorDataList.length === 0) {
-                            return (
-                              <tr>
-                                <td colSpan={15} className="p-8 text-center text-slate-500 font-semibold bg-slate-50">
-                                  ⚠️ ไม่พบข้อมูลตามเงื่อนไขการกรองที่เลือก (วันที่: {dashFilterDate || 'ทั้งหมด'}, กะ: {dashFilterShift}, ผู้ปฏิบัติงาน: {dashFilterOperator}, เครื่อง: {dashFilterMachine})
-                                </td>
-                              </tr>
-                            );
-                          }
-
-                          return operatorDataList.map((opData) => {
-                            const insObj = INSPECTORS.find(i => i.name === opData.operatorName) || { emoji: '👤' };
-                            return (
-                              <React.Fragment key={opData.operatorName}>
-                                <tr className="bg-blue-50 font-black text-blue-900 border-t-2 border-blue-200">
-                                  <td className="p-2.5 flex items-center gap-1.5 font-display">
-                                    <span className="text-sm">{insObj.emoji}</span> {opData.operatorName}
-                                  </td>
-                                  <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.oee)}</td>
-                                  <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.perf)}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.speedStd.toFixed(2)}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.speedSet.toFixed(2)}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.speedAct.toFixed(2)}</td>
-                                  <td className="p-2.5 text-right font-mono">{Math.round(opData.target).toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{Math.round(opData.actual).toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{Math.round(opData.good).toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{Math.round(opData.reject).toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.me)}</td>
-                                  <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.quality)}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.planTime.toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.runTime.toLocaleString()}</td>
-                                  <td className="p-2.5 text-right font-mono">{opData.bd.toLocaleString()}</td>
-                                </tr>
-
-                                {dashViewMode !== 'operatorOnly' && opData.machineRows.map((mRow) => (
-                                  <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700">
-                                    <td className="p-2.5 pl-8 border-r border-slate-200 font-semibold flex items-center gap-1.5">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> {mRow.name}
-                                    </td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
-                                    <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
-                                  </tr>
-                                ))}
-                              </React.Fragment>
-                            );
-                          });
-                        })()}
-                      </tbody>
-                      <tfoot>
-                        {(() => {
-                          const listForFooter = dashViewMode === 'machineOnly'
-                            ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
-                            : displayOperators
-                                .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
-                                .filter(d => d.machineRows.length > 0);
-
-                          const totPlan = listForFooter.reduce((acc, d) => acc + d.planTime, 0);
-                          const totRun = listForFooter.reduce((acc, d) => acc + d.runTime, 0);
-                          const totBd = listForFooter.reduce((acc, d) => acc + d.bd, 0);
-                          const totTarget = listForFooter.reduce((acc, d) => acc + d.target, 0);
-                          const totAction = listForFooter.reduce((acc, d) => acc + d.actual, 0);
-                          const totGood = listForFooter.reduce((acc, d) => acc + d.good, 0);
-                          const totReject = listForFooter.reduce((acc, d) => acc + d.reject, 0);
-
-                          const avgStd = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedStd, 0) / listForFooter.length : 34.67;
-                          const avgSet = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedSet, 0) / listForFooter.length : 45.00;
-                          const avgAct = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedAct, 0) / listForFooter.length : 39.40;
-                          const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
-                          const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
-                          const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
-                          const avgOee = (avgMe * avgPerf * avgQual) / 10000;
-
-                          return (
-                            <tr className="bg-blue-700 text-white font-black sticky bottom-0 z-10 shadow">
-                              <td className="p-3 border-r border-blue-600 font-display">📊 Total / Average</td>
-                              <td className="p-3 text-right font-mono">{renderPctBadge(avgOee)}</td>
-                              <td className="p-3 text-right font-mono">{renderPctBadge(avgPerf)}</td>
-                              <td className="p-3 text-right font-mono">{avgStd.toFixed(2)}</td>
-                              <td className="p-3 text-right font-mono">{avgSet.toFixed(2)}</td>
-                              <td className="p-3 text-right font-mono">{avgAct.toFixed(2)}</td>
-                              <td className="p-3 text-right font-mono">{Math.round(totTarget).toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{Math.round(totAction).toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{Math.round(totGood).toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{Math.round(totReject).toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{renderPctBadge(avgMe)}</td>
-                              <td className="p-3 text-right font-mono">{renderPctBadge(avgQual)}</td>
-                              <td className="p-3 text-right font-mono">{totPlan.toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{totRun.toLocaleString()}</td>
-                              <td className="p-3 text-right font-mono">{totBd.toLocaleString()}</td>
-                            </tr>
-                          );
-                        })()}
-                      </tfoot>
-                    </table>
-                  </div>
-                </div>
-              );
-            })()}
-              </>
-            )}
+            {dashSubTab === 'overall' && renderOeeReportDashboard()}
+            </motion.div>
 
           </motion.main>
         )}
@@ -4823,24 +5668,24 @@ export default function App() {
         {/* Mobile Bottom Tabbar */}
         <nav
           onMouseLeave={() => setMobileHoveredNav(null)}
-          className="md:hidden fixed bottom-0 left-0 right-0 z-50 backdrop-blur-2xl border-t flex px-2 py-2 justify-around items-center shadow-2xl bg-white/95 border-slate-200"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-50 backdrop-blur-2xl border-t flex px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] justify-around items-center shadow-[0_-8px_32px_rgba(15,23,42,0.12)] bg-white/86 border-white/85 glass-sheen"
         >
           {[
             {
               key: 'form',
               label: 'ตรวจเช็ค',
-              icon: <ClipboardEdit className={`w-4 h-4 transition-colors duration-300 ${mobileTargetNavKey === 'form' ? 'text-white' : 'text-blue-600'}`} />
+              icon: <ClipboardEdit className={`w-6 h-6 transition-colors duration-300 ${mobileTargetNavKey === 'form' ? 'text-white' : 'text-blue-600'}`} />
             },
             {
               key: 'oee',
               label: 'บันทึก OEE',
-              icon: <FileSpreadsheet className={`w-4 h-4 transition-colors duration-300 ${mobileTargetNavKey === 'oee' ? 'text-white' : 'text-emerald-600'}`} />
+              icon: <FileSpreadsheet className={`w-6 h-6 transition-colors duration-300 ${mobileTargetNavKey === 'oee' ? 'text-white' : 'text-emerald-600'}`} />
             },
             {
               key: 'film',
               label: 'ม้วนฟิล์ม',
               icon: (
-                <svg className={`w-4 h-4 transition-colors duration-300 ${mobileTargetNavKey === 'film' ? 'text-white' : 'text-purple-600'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <svg className={`w-6 h-6 transition-colors duration-300 ${mobileTargetNavKey === 'film' ? 'text-white' : 'text-purple-600'}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round">
                   <circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><line x1="12" y1="3" x2="12" y2="8.5"/>
                 </svg>
               )
@@ -4848,25 +5693,39 @@ export default function App() {
             {
               key: 'dashboard',
               label: 'แดชบอร์ด',
-              icon: <TrendingUp className={`w-4 h-4 transition-colors duration-300 ${mobileTargetNavKey === 'dashboard' ? 'text-white' : 'text-emerald-500'}`} />
+              icon: <TrendingUp className={`w-6 h-6 transition-colors duration-300 ${mobileTargetNavKey === 'dashboard' ? 'text-white' : 'text-emerald-500'}`} />
             }
           ].map(item => {
             const isHighlighted = mobileTargetNavKey === item.key;
             return (
-              <button
+              <motion.button
                 key={item.key}
+                type="button"
                 ref={el => { mobileNavBtnRefs.current[item.key] = el; }}
                 onClick={() => {
                   setMobileHoveredNav(null);
                   setCurrentView(item.key as any);
                 }}
                 onMouseEnter={() => setMobileHoveredNav(item.key)}
-                className={`relative z-10 flex flex-col items-center gap-0.5 text-[9px] font-black px-3 py-1.5 rounded-xl transition-colors duration-300 ${
+                whileTap={{ scale: 0.92 }}
+                className={`relative z-10 flex flex-col items-center justify-center gap-1 text-[10px] font-bold px-3.5 py-2 min-h-[44px] rounded-xl transition-colors duration-300 ${
                   isHighlighted ? 'text-white' : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {item.icon} {item.label}
-              </button>
+                <motion.span
+                  animate={isHighlighted ? { scale: 1.18, y: -2, rotate: [0, -6, 4, 0] } : { scale: 1, y: 0, rotate: 0 }}
+                  whileHover={{ scale: 1.16, y: -2 }}
+                  transition={{
+                    scale: { type: 'spring', stiffness: 420, damping: 18 },
+                    y: { type: 'spring', stiffness: 420, damping: 18 },
+                    rotate: { type: 'tween', duration: 0.4, ease: 'easeInOut' }
+                  }}
+                  className={`inline-flex items-center justify-center ${isHighlighted ? 'drop-shadow-[0_2px_8px_rgba(255,255,255,0.75)]' : ''}`}
+                >
+                  {item.icon}
+                </motion.span>
+                <span className="leading-none whitespace-nowrap">{item.label}</span>
+              </motion.button>
             );
           })}
           <span
