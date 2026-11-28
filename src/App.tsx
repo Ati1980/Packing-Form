@@ -301,8 +301,7 @@ const computeOperatorData = (opName: string, records: InspectionRecord[], dashFi
     return true;
   });
 
-  const fallbackRecs = records.filter(r => r.operator === opName);
-  const activeRecs = insRecs.length > 0 ? insRecs : fallbackRecs;
+  const activeRecs = insRecs;
 
   let machineNames = Array.from(new Set(activeRecs.map(r => r.machine || 'เครื่องบรรจุ 1Kg No.1')));
   if (dashFilterMachine !== 'all') {
@@ -311,21 +310,20 @@ const computeOperatorData = (opName: string, records: InspectionRecord[], dashFi
 
   const machineRows = machineNames.map(mName => {
     const subRecs = activeRecs.filter(r => r.machine === mName);
-    const subCount = subRecs.length || 1;
-    const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0) || (subCount * 480);
+    const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0);
     const subBd = subRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
     const subRun = Math.max(0, subPlan - subBd);
     const spec = getMachineSpec(mName);
-    const subSpeedStd = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || spec.std), 0) / subRecs.length : spec.std;
-    const subSpeedSet = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedSet) || spec.set), 0) / subRecs.length : spec.set;
-    const subSpeedAct = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (r.speed || subSpeedSet), 0) / subRecs.length : subSpeedSet;
-    const subGood = subRecs.reduce((acc, r) => acc + (r.goodKg ?? 0), 0) || (subCount * 1100);
-    const subReject = subRecs.reduce((acc, r) => acc + (r.rejectKg ?? 0), 0) || Math.round(subGood * 0.002);
-    const subAction = subRecs.reduce((acc, r) => acc + (r.actualKg ?? (r.goodKg || 0) + (r.rejectKg || 0)), 0) || (subGood + subReject);
-    const subTarget = subRecs.reduce((acc, r) => acc + (r.targetKg ?? 4000), 0) || (subSpeedStd * subRun);
-    const subMe = subPlan > 0 ? (subRun / subPlan) * 100 : 100;
-    const subPerf = subSpeedSet > 0 ? (subSpeedAct / subSpeedSet) * 100 : 100;
-    const subQual = subAction > 0 ? (subGood / subAction) * 100 : 100;
+    const subSpeedStd = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || spec.std), 0) / subRecs.length : 0;
+    const subSpeedSet = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedSet) || spec.set), 0) / subRecs.length : 0;
+    const subSpeedAct = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (r.speed || subSpeedSet), 0) / subRecs.length : 0;
+    const subGood = subRecs.reduce((acc, r) => acc + (r.goodKg ?? 0), 0);
+    const subReject = subRecs.reduce((acc, r) => acc + (r.rejectKg ?? 0), 0);
+    const subAction = subRecs.reduce((acc, r) => acc + (r.actualKg ?? (r.goodKg || 0) + (r.rejectKg || 0)), 0);
+    const subTarget = subRecs.reduce((acc, r) => acc + (r.targetKg ?? (subSpeedStd * subRun)), 0);
+    const subMe = subPlan > 0 ? (subRun / subPlan) * 100 : 0;
+    const subPerf = subSpeedSet > 0 ? (subSpeedAct / subSpeedSet) * 100 : 0;
+    const subQual = subAction > 0 ? (subGood / subAction) * 100 : 0;
     const subOee = (subMe * subPerf * subQual) / 10000;
 
     return {
@@ -355,13 +353,13 @@ const computeOperatorData = (opName: string, records: InspectionRecord[], dashFi
   const good = machineRows.reduce((acc, m) => acc + m.good, 0);
   const reject = machineRows.reduce((acc, m) => acc + m.reject, 0);
 
-  const speedStd = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedStd, 0) / machineRows.length : 34.67;
-  const speedSet = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedSet, 0) / machineRows.length : 45.00;
-  const speedAct = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedAct, 0) / machineRows.length : 45.00;
+  const speedStd = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedStd, 0) / machineRows.length : 0;
+  const speedSet = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedSet, 0) / machineRows.length : 0;
+  const speedAct = machineRows.length > 0 ? machineRows.reduce((acc, m) => acc + m.speedAct, 0) / machineRows.length : 0;
 
-  const me = planTime > 0 ? (runTime / planTime) * 100 : 100;
-  const perf = speedSet > 0 ? (speedAct / speedSet) * 100 : 100;
-  const quality = actual > 0 ? (good / actual) * 100 : 100;
+  const me = planTime > 0 ? (runTime / planTime) * 100 : 0;
+  const perf = speedSet > 0 ? (speedAct / speedSet) * 100 : 0;
+  const quality = actual > 0 ? (good / actual) * 100 : 0;
   const oee = (me * perf * quality) / 10000;
 
   return {
@@ -404,21 +402,20 @@ const getMachineOnlyList = (records: InspectionRecord[], dashFilterDate: string,
 
   return machineNames.map(mName => {
     const subRecs = filtered.filter(r => r.machine === mName);
-    const subCount = subRecs.length || 1;
     const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0);
     const subBd = subRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
     const subRun = Math.max(0, subPlan - subBd);
     const spec = getMachineSpec(mName);
-    const subSpeedStd = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || spec.std), 0) / subRecs.length : spec.std;
-    const subSpeedSet = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedSet) || spec.set), 0) / subRecs.length : spec.set;
-    const subSpeedAct = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (r.speed || subSpeedSet), 0) / subRecs.length : spec.set;
+    const subSpeedStd = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || spec.std), 0) / subRecs.length : 0;
+    const subSpeedSet = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedSet) || spec.set), 0) / subRecs.length : 0;
+    const subSpeedAct = subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (r.speed || subSpeedSet), 0) / subRecs.length : 0;
     const subGood = subRecs.reduce((acc, r) => acc + (r.goodKg ?? 0), 0);
     const subReject = subRecs.reduce((acc, r) => acc + (r.rejectKg ?? 0), 0);
     const subAction = subRecs.reduce((acc, r) => acc + (r.actualKg ?? (r.goodKg || 0) + (r.rejectKg || 0)), 0);
-    const subTarget = subRecs.reduce((acc, r) => acc + (r.targetKg ?? (subSpeedStd * subRun)), 0) || (subSpeedStd * subRun);
-    const subMe = subPlan > 0 ? (subRun / subPlan) * 100 : 100;
-    const subPerf = subSpeedSet > 0 ? (subSpeedAct / subSpeedSet) * 100 : 100;
-    const subQual = subAction > 0 ? (subGood / subAction) * 100 : 100;
+    const subTarget = subRecs.reduce((acc, r) => acc + (r.targetKg ?? (subSpeedStd * subRun)), 0);
+    const subMe = subPlan > 0 ? (subRun / subPlan) * 100 : 0;
+    const subPerf = subSpeedSet > 0 ? (subSpeedAct / subSpeedSet) * 100 : 0;
+    const subQual = subAction > 0 ? (subGood / subAction) * 100 : 0;
     const subOee = (subMe * subPerf * subQual) / 10000;
 
     return {
@@ -439,7 +436,7 @@ const getMachineOnlyList = (records: InspectionRecord[], dashFilterDate: string,
       oee: subOee,
       hasRecords: subRecs.length > 0
     };
-  }).filter(m => dashFilterMachine !== 'all' || m.hasRecords || m.planTime > 0);
+  }).filter(m => m.hasRecords);
 };
 
 const renderPctBadge = (pct: number) => {
@@ -1486,13 +1483,13 @@ export default function App() {
       const totAction = machineList.reduce((acc, d) => acc + d.actual, 0);
       const totGood = machineList.reduce((acc, d) => acc + d.good, 0);
       const totReject = machineList.reduce((acc, d) => acc + d.reject, 0);
-      const avgStd = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedStd, 0) / machineList.length : 34.67;
-      const avgSet = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedSet, 0) / machineList.length : 45.00;
-      const avgAct = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedAct, 0) / machineList.length : 39.40;
-      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
-      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
-      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
-      const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+      const avgStd = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedStd, 0) / machineList.length : 0;
+      const avgSet = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedSet, 0) / machineList.length : 0;
+      const avgAct = machineList.length > 0 ? machineList.reduce((acc, d) => acc + d.speedAct, 0) / machineList.length : 0;
+      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 0;
+      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 0;
+      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 0;
+      const avgOee = machineList.length > 0 ? (avgMe * avgPerf * avgQual) / 10000 : 0;
 
       rowsToExport.push({
         kind: 'total',
@@ -1568,13 +1565,13 @@ export default function App() {
       const totAction = operatorDataList.reduce((acc, d) => acc + d.actual, 0);
       const totGood = operatorDataList.reduce((acc, d) => acc + d.good, 0);
       const totReject = operatorDataList.reduce((acc, d) => acc + d.reject, 0);
-      const avgStd = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedStd, 0) / operatorDataList.length : 34.67;
-      const avgSet = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedSet, 0) / operatorDataList.length : 45.00;
-      const avgAct = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedAct, 0) / operatorDataList.length : 39.40;
-      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
-      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
-      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
-      const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+      const avgStd = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedStd, 0) / operatorDataList.length : 0;
+      const avgSet = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedSet, 0) / operatorDataList.length : 0;
+      const avgAct = operatorDataList.length > 0 ? operatorDataList.reduce((acc, d) => acc + d.speedAct, 0) / operatorDataList.length : 0;
+      const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 0;
+      const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 0;
+      const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 0;
+      const avgOee = operatorDataList.length > 0 ? (avgMe * avgPerf * avgQual) / 10000 : 0;
 
       rowsToExport.push({
         kind: 'total',
@@ -2535,13 +2532,13 @@ export default function App() {
                   const totGood = listForFooter.reduce((acc, d) => acc + d.good, 0);
                   const totReject = listForFooter.reduce((acc, d) => acc + d.reject, 0);
 
-                  const avgStd = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedStd, 0) / listForFooter.length : 34.67;
-                  const avgSet = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedSet, 0) / listForFooter.length : 45.00;
-                  const avgAct = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedAct, 0) / listForFooter.length : 39.40;
-                  const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 100;
-                  const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 100;
-                  const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 100;
-                  const avgOee = (avgMe * avgPerf * avgQual) / 10000;
+                  const avgStd = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedStd, 0) / listForFooter.length : 0;
+                  const avgSet = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedSet, 0) / listForFooter.length : 0;
+                  const avgAct = listForFooter.length > 0 ? listForFooter.reduce((acc, d) => acc + d.speedAct, 0) / listForFooter.length : 0;
+                  const avgMe = totPlan > 0 ? (totRun / totPlan) * 100 : 0;
+                  const avgPerf = avgSet > 0 ? (avgAct / avgSet) * 100 : 0;
+                  const avgQual = totAction > 0 ? (totGood / totAction) * 100 : 0;
+                  const avgOee = listForFooter.length > 0 ? (avgMe * avgPerf * avgQual) / 10000 : 0;
 
                   return (
                     <tr className="bg-blue-700 text-white font-black sticky bottom-0 z-10 shadow">
