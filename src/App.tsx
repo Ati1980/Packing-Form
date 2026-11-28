@@ -759,6 +759,212 @@ export default function App() {
   const [dashViewMode, setDashViewMode] = useState<'operator' | 'machineOnly' | 'operatorOnly'>('operator');
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
 
+  // AI Mode States (Stats, OEE Report, Machine Predictive Alert)
+  type AiInsightResult = {
+    level: 'good' | 'warning' | 'critical';
+    headline: string;
+    summary: string;
+    findings: string[];
+    recommendations: string[];
+    focusTarget: string;
+  };
+  const [aiModeStats, setAiModeStats] = useState(false);
+  const [aiStatsLoading, setAiStatsLoading] = useState(false);
+  const [aiStatsError, setAiStatsError] = useState<string | null>(null);
+  const [aiStatsInsight, setAiStatsInsight] = useState<AiInsightResult | null>(null);
+
+  const [aiModeOee, setAiModeOee] = useState(false);
+  const [aiOeeLoading, setAiOeeLoading] = useState(false);
+  const [aiOeeError, setAiOeeError] = useState<string | null>(null);
+  const [aiOeeInsight, setAiOeeInsight] = useState<AiInsightResult | null>(null);
+
+  const [aiModeMachine, setAiModeMachine] = useState(false);
+  const [aiMachineLoading, setAiMachineLoading] = useState(false);
+  const [aiMachineError, setAiMachineError] = useState<string | null>(null);
+  const [aiMachineInsight, setAiMachineInsight] = useState<AiInsightResult | null>(null);
+
+  const runAiInsightRequest = async (
+    endpoint: '/api/ai-insights' | '/api/predict-maintenance',
+    payload: Record<string, any>,
+    setLoading: React.Dispatch<React.SetStateAction<boolean>>,
+    setError: React.Dispatch<React.SetStateAction<string | null>>,
+    setInsight: React.Dispatch<React.SetStateAction<AiInsightResult | null>>
+  ) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data?.insight) {
+        throw new Error(data?.error || 'ไม่สามารถประมวลผล AI Mode ได้');
+      }
+      setInsight(data.insight);
+    } catch (err: any) {
+      setError(err?.message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ Gemini AI');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const renderAiInsightPanel = (opts: {
+    title: string;
+    subtitle: string;
+    loading: boolean;
+    error: string | null;
+    insight: AiInsightResult | null;
+    onRefresh: () => void;
+    onClose: () => void;
+    accent?: 'violet' | 'blue' | 'cyan';
+  }) => {
+    const { title, subtitle, loading, error, insight, onRefresh, onClose, accent = 'violet' } = opts;
+    const headerGrad =
+      accent === 'blue'
+        ? 'from-blue-600 via-indigo-600 to-cyan-600'
+        : accent === 'cyan'
+        ? 'from-indigo-600 via-cyan-600 to-teal-600'
+        : 'from-violet-600 via-indigo-600 to-blue-600';
+
+    const levelStyles =
+      insight?.level === 'critical'
+        ? { badge: 'bg-rose-600 text-white', border: 'border-rose-300', bg: 'bg-rose-50/75', label: 'CRITICAL' }
+        : insight?.level === 'warning'
+        ? { badge: 'bg-amber-500 text-white', border: 'border-amber-300', bg: 'bg-amber-50/75', label: 'WARNING' }
+        : { badge: 'bg-emerald-600 text-white', border: 'border-emerald-300', bg: 'bg-emerald-50/75', label: 'OPTIMAL' };
+
+    return (
+      <motion.div
+        initial={{ opacity: 0, y: -8, scale: 0.99 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className={`rounded-2xl border border-indigo-200/90 backdrop-blur-2xl shadow-glass overflow-hidden glass-sheen ${cardBg}`}
+      >
+        <div className={`px-4 py-3 bg-gradient-to-r ${headerGrad} text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2`}>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-xl bg-white/20 border border-white/30 flex items-center justify-center shrink-0">
+              <Sparkles className={`w-4 h-4 text-white ${loading ? 'animate-spin' : ''}`} />
+            </div>
+            <div>
+              <h4 className="text-xs sm:text-sm font-black font-display flex items-center gap-2">
+                <span>{title}</span>
+                {insight && !loading && (
+                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-black ${levelStyles.badge}`}>
+                    {levelStyles.label}
+                  </span>
+                )}
+              </h4>
+              <p className="text-[10px] text-white/85 font-semibold">{subtitle}</p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={loading}
+              className="px-3 py-1.5 rounded-xl bg-white/20 hover:bg-white/30 border border-white/30 text-white text-[11px] font-black flex items-center gap-1.5 transition disabled:opacity-60"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>{loading ? 'กำลังวิเคราะห์...' : 'วิเคราะห์ใหม่'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-xl bg-black/15 hover:bg-black/25 text-white text-[11px] font-bold transition"
+            >
+              ปิด ✕
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 space-y-3">
+          {loading && (
+            <div className="space-y-2.5 animate-pulse">
+              <div className="h-4 bg-indigo-100/80 rounded-lg w-2/3" />
+              <div className="h-3 bg-slate-200/70 rounded-lg w-full" />
+              <div className="h-3 bg-slate-200/70 rounded-lg w-5/6" />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                <div className="h-24 bg-white/70 rounded-xl border border-slate-200/70" />
+                <div className="h-24 bg-white/70 rounded-xl border border-slate-200/70" />
+              </div>
+            </div>
+          )}
+
+          {!loading && error && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/85 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-start gap-2.5 text-rose-800">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <div className="text-xs font-semibold">
+                  <p className="font-black">ไม่สามารถเรียกใช้ AI Mode ได้</p>
+                  <p className="text-[11px] text-rose-700 mt-0.5">{error}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onRefresh}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-black shrink-0 transition"
+              >
+                ลองใหม่อีกครั้ง
+              </button>
+            </div>
+          )}
+
+          {!loading && !error && insight && (
+            <>
+              <div className={`rounded-xl border p-3.5 ${levelStyles.border} ${levelStyles.bg}`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-xs sm:text-sm font-black text-slate-900 font-display">{insight.headline}</p>
+                  {insight.focusTarget && (
+                    <span className="px-2.5 py-1 rounded-lg bg-white/90 border border-indigo-200 text-[11px] font-bold text-indigo-800 shrink-0">
+                      🎯 โฟกัส: {insight.focusTarget}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-slate-700 font-medium mt-1.5 leading-relaxed">{insight.summary}</p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className={`rounded-xl border p-3.5 space-y-2 ${subCardBg}`}>
+                  <div className="text-[11px] font-black text-indigo-700 flex items-center gap-1.5 font-display">
+                    <Activity className="w-3.5 h-3.5" /> ประเด็นสำคัญที่ตรวจพบ
+                  </div>
+                  <ul className="space-y-1.5">
+                    {(insight.findings || []).map((item, i) => (
+                      <li key={i} className="text-xs text-slate-700 font-medium flex items-start gap-2">
+                        <span className="w-4 h-4 rounded-full bg-indigo-100 text-indigo-700 font-mono font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                          {i + 1}
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                <div className={`rounded-xl border p-3.5 space-y-2 ${subCardBg}`}>
+                  <div className="text-[11px] font-black text-emerald-700 flex items-center gap-1.5 font-display">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> ข้อเสนอแนะเชิงปฏิบัติ
+                  </div>
+                  <ul className="space-y-1.5">
+                    {(insight.recommendations || []).map((item, i) => (
+                      <li key={i} className="text-xs text-slate-700 font-medium flex items-start gap-2">
+                        <span className="w-4 h-4 rounded-full bg-emerald-100 text-emerald-700 font-black text-[10px] flex items-center justify-center shrink-0 mt-0.5">
+                          ✓
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </motion.div>
+    );
+  };
+
   const filteredDashRecords = records.filter(r => {
     if (dashFilterDate) {
       const matchDatetime = r.datetime && r.datetime.startsWith(dashFilterDate);
@@ -1825,23 +2031,67 @@ export default function App() {
       {/* Maintenance & Predictive Alert Section */}
       {(() => {
         const insight = getMaintenanceInsights(activeMachineObj.name, sealTrendSourceRecords);
+        const triggerMachineAi = () => {
+          const machineRecs = sealTrendSourceRecords
+            .filter(r => r.machine === activeMachineObj.name)
+            .slice(0, 25);
+          runAiInsightRequest(
+            '/api/predict-maintenance',
+            { machineName: activeMachineObj.name, records: machineRecs },
+            setAiMachineLoading,
+            setAiMachineError,
+            setAiMachineInsight
+          );
+        };
         return (
-          <div className={`backdrop-blur-xl border rounded-2xl p-4 shadow-lg ${cardBg} border-l-4 ${insight.level === 'critical' ? 'border-l-rose-600 bg-rose-50/50' : insight.level === 'warning' ? 'border-l-amber-500 bg-amber-50/50' : 'border-l-emerald-500 bg-emerald-50/50'}`}>
-            <div className="flex items-start gap-3">
-              <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${insight.level === 'critical' ? 'bg-rose-600' : insight.level === 'warning' ? 'bg-amber-500' : 'bg-emerald-600'}`}>
-                {insight.level === 'critical' ? <ShieldAlert className="w-5 h-5 animate-bounce" /> : insight.level === 'warning' ? <ShieldAlert className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
-              </div>
-              <div>
-                <h4 className="text-xs md:text-sm font-black text-slate-900 font-display flex items-center gap-2">
-                  <span>Maintenance & Predictive Alert: {activeMachineObj.name}</span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-black ${insight.level === 'critical' ? 'bg-rose-600 text-white' : insight.level === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
-                    {insight.level.toUpperCase()}
-                  </span>
-                </h4>
-                <p className="text-xs font-bold text-slate-800 mt-1">{insight.title}</p>
-                <p className="text-xs font-semibold text-slate-600 mt-0.5">{insight.advice}</p>
+          <div className="space-y-3">
+            <div className={`backdrop-blur-2xl border rounded-2xl p-4 shadow-glass glass-panel ${cardBg} border-l-4 ${insight.level === 'critical' ? 'border-l-rose-600 bg-rose-50/60' : insight.level === 'warning' ? 'border-l-amber-500 bg-amber-50/60' : 'border-l-emerald-500 bg-emerald-50/60'}`}>
+              <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-md ${insight.level === 'critical' ? 'bg-rose-600' : insight.level === 'warning' ? 'bg-amber-500' : 'bg-emerald-600'}`}>
+                    {insight.level === 'critical' ? <ShieldAlert className="w-5 h-5 animate-bounce" /> : insight.level === 'warning' ? <ShieldAlert className="w-5 h-5" /> : <ShieldCheck className="w-5 h-5" />}
+                  </div>
+                  <div>
+                    <h4 className="text-xs md:text-sm font-black text-slate-900 font-display flex items-center gap-2 flex-wrap">
+                      <span>Maintenance & Predictive Alert: {activeMachineObj.name}</span>
+                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-black ${insight.level === 'critical' ? 'bg-rose-600 text-white' : insight.level === 'warning' ? 'bg-amber-500 text-white' : 'bg-emerald-600 text-white'}`}>
+                        {insight.level.toUpperCase()}
+                      </span>
+                    </h4>
+                    <p className="text-xs font-bold text-slate-800 mt-1">{insight.title}</p>
+                    <p className="text-xs font-semibold text-slate-600 mt-0.5">{insight.advice}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !aiModeMachine;
+                    setAiModeMachine(next);
+                    if (next) triggerMachineAi();
+                  }}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shrink-0 shadow-sm active:scale-95 ${
+                    aiModeMachine
+                      ? 'bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white shadow-indigo-500/30'
+                      : 'bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-800 border border-indigo-300'
+                  }`}
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${aiMachineLoading ? 'animate-spin' : ''}`} />
+                  <span>{aiModeMachine ? 'AI Mode: ON' : 'AI Mode'}</span>
+                </button>
               </div>
             </div>
+
+            {aiModeMachine &&
+              renderAiInsightPanel({
+                title: `AI Predictive Maintenance: ${activeMachineObj.name}`,
+                subtitle: 'วิเคราะห์แนวโน้มความร้อน Seal, Speed และความเสี่ยงชิ้นส่วนสึกหรอด้วย Gemini AI',
+                loading: aiMachineLoading,
+                error: aiMachineError,
+                insight: aiMachineInsight,
+                onRefresh: triggerMachineAi,
+                onClose: () => setAiModeMachine(false),
+                accent: 'cyan'
+              })}
           </div>
         );
       })()}
@@ -1901,6 +2151,68 @@ export default function App() {
                 <p className="text-[11px] text-blue-100 font-semibold mt-0.5">รายงานวิเคราะห์ประสิทธิภาพเครื่องบรรจุและผู้ปฏิบัติงานจาก Google Sheet (OEE_logs)</p>
               </div>
               <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !aiModeOee;
+                    setAiModeOee(next);
+                    if (next) {
+                      const oeeRowsForAi = (
+                        dashViewMode === 'machineOnly'
+                          ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
+                          : displayOperators
+                              .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
+                              .filter(d => d.machineRows.length > 0)
+                      ).map((row: any) => ({
+                        name: row.name,
+                        oeePct: Number(row.oee?.toFixed(2) ?? 0),
+                        perfPct: Number(row.perf?.toFixed(2) ?? 0),
+                        mePct: Number(row.me?.toFixed(2) ?? 0),
+                        qualityPct: Number(row.quality?.toFixed(2) ?? 0),
+                        speedAct: Number(row.speedAct?.toFixed(2) ?? 0),
+                        targetKg: Math.round(row.target ?? 0),
+                        actualKg: Math.round(row.actual ?? 0),
+                        goodKg: Math.round(row.good ?? 0),
+                        rejectKg: Math.round(row.reject ?? 0),
+                        bdMin: row.bd ?? 0,
+                        machines: (row.machineRows || []).map((mr: any) => ({
+                          machine: mr.name,
+                          oeePct: Number(mr.oee?.toFixed(2) ?? 0),
+                          rejectKg: Math.round(mr.reject ?? 0),
+                          bdMin: mr.bd ?? 0
+                        }))
+                      }));
+                      runAiInsightRequest(
+                        '/api/ai-insights',
+                        {
+                          mode: 'oee',
+                          summaryData: {
+                            filters: {
+                              date: dashFilterDate || 'All',
+                              shift: dashFilterShift,
+                              operator: dashFilterOperator,
+                              machine: dashFilterMachine,
+                              viewMode: dashViewMode
+                            },
+                            matchedRecords: filteredDashRecords.length,
+                            rows: oeeRowsForAi
+                          }
+                        },
+                        setAiOeeLoading,
+                        setAiOeeError,
+                        setAiOeeInsight
+                      );
+                    }
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-black flex items-center gap-1.5 transition-all shadow-sm border active:scale-95 ${
+                    aiModeOee
+                      ? 'bg-gradient-to-r from-violet-500 to-cyan-500 text-white border-white/60 shadow-cyan-500/30'
+                      : 'bg-white/20 hover:bg-white/30 text-white border-white/35'
+                  }`}
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${aiOeeLoading ? 'animate-spin' : ''}`} />
+                  {aiModeOee ? 'AI Mode: ON' : 'AI Mode'}
+                </button>
                 <button
                   type="button"
                   onClick={handleSyncFromGoogleSheets}
@@ -2027,6 +2339,61 @@ export default function App() {
               </div>
             </div>
           </div>
+
+          {aiModeOee && (
+            <div className="p-3 sm:p-4 border-b border-blue-200/70 bg-blue-50/35">
+              {renderAiInsightPanel({
+                title: 'AI OEE & Production Analyst',
+                subtitle: 'วิเคราะห์ปัญหาคอขวด OEE, ความเร็ว, ของเสีย (Reject) และเวลาหยุดเครื่องด้วย Gemini AI',
+                loading: aiOeeLoading,
+                error: aiOeeError,
+                insight: aiOeeInsight,
+                onRefresh: () => {
+                  const oeeRowsForAi = (
+                    dashViewMode === 'machineOnly'
+                      ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
+                      : displayOperators
+                          .map(opName => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, dashFilterOperator))
+                          .filter(d => d.machineRows.length > 0)
+                  ).map((row: any) => ({
+                    name: row.name,
+                    oeePct: Number(row.oee?.toFixed(2) ?? 0),
+                    perfPct: Number(row.perf?.toFixed(2) ?? 0),
+                    mePct: Number(row.me?.toFixed(2) ?? 0),
+                    qualityPct: Number(row.quality?.toFixed(2) ?? 0),
+                    speedAct: Number(row.speedAct?.toFixed(2) ?? 0),
+                    targetKg: Math.round(row.target ?? 0),
+                    actualKg: Math.round(row.actual ?? 0),
+                    goodKg: Math.round(row.good ?? 0),
+                    rejectKg: Math.round(row.reject ?? 0),
+                    bdMin: row.bd ?? 0
+                  }));
+                  runAiInsightRequest(
+                    '/api/ai-insights',
+                    {
+                      mode: 'oee',
+                      summaryData: {
+                        filters: {
+                          date: dashFilterDate || 'All',
+                          shift: dashFilterShift,
+                          operator: dashFilterOperator,
+                          machine: dashFilterMachine,
+                          viewMode: dashViewMode
+                        },
+                        matchedRecords: filteredDashRecords.length,
+                        rows: oeeRowsForAi
+                      }
+                    },
+                    setAiOeeLoading,
+                    setAiOeeError,
+                    setAiOeeInsight
+                  );
+                },
+                onClose: () => setAiModeOee(false),
+                accent: 'blue'
+              })}
+            </div>
+          )}
 
           <div className="overflow-x-auto max-h-[500px]">
             <table className="w-full text-left border-collapse text-[11px] font-sans">
@@ -2608,6 +2975,54 @@ export default function App() {
               </span>
               <button
                 type="button"
+                onClick={() => {
+                  const next = !aiModeStats;
+                  setAiModeStats(next);
+                  if (next) {
+                    const statsPayload = {
+                      filters: { year: statsFilterYear, date: statsFilterDate || 'All', machine: statsFilterMachine },
+                      totalAllModules,
+                      todayAllModules,
+                      sealCount: filteredSealStats.length,
+                      sealPassRate,
+                      oeeCount: filteredOeeStats.length,
+                      filmCount: filteredFilmStats.length,
+                      filmPhotoPct,
+                      pendingSheetCount,
+                      operators: allOperatorNames.map(opName => ({
+                        name: opName,
+                        seal: filteredSealStats.filter(r => r.operator === opName).length,
+                        oee: filteredOeeStats.filter((r: any) => (r.operator ?? r['ชื่อผู้บันทึก']) === opName).length,
+                        film: filteredFilmStats.filter(fr => fr.operator === opName).length
+                      })),
+                      machines: MACHINES.map(m => ({
+                        name: m.name,
+                        seal: filteredSealStats.filter(r => r.machine === m.name).length,
+                        oee: filteredOeeStats.filter((r: any) => (r.machine ?? r['เครื่องจักร']) === m.name).length,
+                        film: filteredFilmStats.filter(fr => fr.machine === m.name).length
+                      })),
+                      recentDaily: dailyRows.map(([date, counts]) => ({ date, ...counts }))
+                    };
+                    runAiInsightRequest(
+                      '/api/ai-insights',
+                      { mode: 'stats', summaryData: statsPayload },
+                      setAiStatsLoading,
+                      setAiStatsError,
+                      setAiStatsInsight
+                    );
+                  }
+                }}
+                className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 transition-all shadow-sm active:scale-95 ${
+                  aiModeStats
+                    ? 'bg-gradient-to-r from-violet-600 via-indigo-600 to-cyan-600 text-white shadow-indigo-500/30'
+                    : 'bg-indigo-600/10 hover:bg-indigo-600/20 text-indigo-800 border border-indigo-300'
+                }`}
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${aiStatsLoading ? 'animate-spin' : ''}`} />
+                <span>{aiModeStats ? 'AI Mode: ON' : 'AI Mode'}</span>
+              </button>
+              <button
+                type="button"
                 onClick={handleSyncFromGoogleSheets}
                 disabled={isSyncingSheets}
                 className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm disabled:opacity-60"
@@ -2678,6 +3093,51 @@ export default function App() {
             </div>
           </div>
         </div>
+
+        {/* AI Mode Panel for Data Entry Statistics */}
+        {aiModeStats &&
+          renderAiInsightPanel({
+            title: 'AI Data Entry Intelligence',
+            subtitle: 'วิเคราะห์ความครอบคลุมการบันทึกข้อมูลทั้ง 3 ระบบ ความสม่ำเสมอของพนักงาน และสถานะซิงค์ข้อมูลด้วย Gemini AI',
+            loading: aiStatsLoading,
+            error: aiStatsError,
+            insight: aiStatsInsight,
+            onRefresh: () => {
+              const statsPayload = {
+                filters: { year: statsFilterYear, date: statsFilterDate || 'All', machine: statsFilterMachine },
+                totalAllModules,
+                todayAllModules,
+                sealCount: filteredSealStats.length,
+                sealPassRate,
+                oeeCount: filteredOeeStats.length,
+                filmCount: filteredFilmStats.length,
+                filmPhotoPct,
+                pendingSheetCount,
+                operators: allOperatorNames.map(opName => ({
+                  name: opName,
+                  seal: filteredSealStats.filter(r => r.operator === opName).length,
+                  oee: filteredOeeStats.filter((r: any) => (r.operator ?? r['ชื่อผู้บันทึก']) === opName).length,
+                  film: filteredFilmStats.filter(fr => fr.operator === opName).length
+                })),
+                machines: MACHINES.map(m => ({
+                  name: m.name,
+                  seal: filteredSealStats.filter(r => r.machine === m.name).length,
+                  oee: filteredOeeStats.filter((r: any) => (r.machine ?? r['เครื่องจักร']) === m.name).length,
+                  film: filteredFilmStats.filter(fr => fr.machine === m.name).length
+                })),
+                recentDaily: dailyRows.map(([date, counts]) => ({ date, ...counts }))
+              };
+              runAiInsightRequest(
+                '/api/ai-insights',
+                { mode: 'stats', summaryData: statsPayload },
+                setAiStatsLoading,
+                setAiStatsError,
+                setAiStatsInsight
+              );
+            },
+            onClose: () => setAiModeStats(false),
+            accent: 'violet'
+          })}
 
         {/* 4 Summary KPI Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">

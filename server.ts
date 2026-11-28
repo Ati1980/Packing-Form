@@ -337,27 +337,146 @@ async function startServer() {
   // API route for AI maintenance prediction
   app.post("/api/predict-maintenance", async (req, res) => {
     try {
-      const { machineName, records } = req.body;
-      const prompt = `You are an expert industrial maintenance AI engineer for 1Kg packaging machines.
-Analyze the following inspection history records for machine "${machineName}":
-${JSON.stringify(records, null, 2)}
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(400).json({
+          success: false,
+          error: "ยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ (Settings > Secrets)"
+        });
+      }
+      const { Type } = await import("@google/genai");
+      const { machineName, records } = req.body || {};
+      const prompt = `วิเคราะห์ประวัติการตรวจเช็คเครื่องบรรจุน้ำตาล 1Kg สำหรับเครื่อง "${machineName}" ต่อไปนี้:
+${JSON.stringify((records || []).slice(0, 30), null, 2)}
 
-Provide a concise, professional engineering diagnosis in Thai language with:
-1. Overall Machine Health Assessment (สถานะเครื่องจักรโดยรวม)
-2. Temperature & Speed Trend Analysis (วิเคราะห์แนวโน้มอุณหภูมิและความเร็ว)
-3. Predictive Maintenance Recommendations (คำแนะนำการบำรุงรักษาเชิงพยากรณ์ว่าควรตรวจสอบชิ้นส่วนใดและเมื่อใด)
-
-Keep the response structured, clear, and actionable.`;
+สรุปผลการวิเคราะห์เชิงวิศวกรรมและการบำรุงรักษาเชิงพยากรณ์เป็นภาษาไทยที่กระชับ ชัดเจน และนำไปปฏิบัติได้จริง`;
 
       const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash",
+        model: "gemini-4-hydrogen",
         contents: prompt,
+        config: {
+          systemInstruction:
+            "You are a senior industrial maintenance & packaging reliability engineer for 1Kg sugar packing machines. Always respond in concise, actionable Thai grounded strictly in the provided telemetry numbers.",
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              level: {
+                type: Type.STRING,
+                enum: ["good", "warning", "critical"],
+                description: "Overall health severity level."
+              },
+              headline: {
+                type: Type.STRING,
+                description: "Short Thai headline summarizing machine condition."
+              },
+              summary: {
+                type: Type.STRING,
+                description: "2-3 sentence Thai summary covering seal temp, speed stability, and checklist status."
+              },
+              findings: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3 concise Thai observations citing specific numbers or dates."
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3 concrete predictive maintenance actions in Thai."
+              },
+              focusTarget: {
+                type: Type.STRING,
+                description: "Priority component or check timeframe in Thai."
+              }
+            },
+            required: ["level", "headline", "summary", "findings", "recommendations", "focusTarget"]
+          }
+        }
       });
 
-      res.json({ success: true, analysis: response.text });
+      const rawText = (response.text ?? "{}").trim();
+      const insight = JSON.parse(rawText);
+      res.json({ success: true, insight, analysis: insight.summary });
     } catch (error: any) {
-      console.error("Gemini API error:", error);
-      res.status(500).json({ success: false, error: error.message || "Failed to generate AI prediction" });
+      console.error("Gemini API error (/api/predict-maintenance):", error);
+      res.status(error?.status || 500).json({
+        success: false,
+        error: error?.message || "ไม่สามารถประมวลผล AI ได้ในขณะนี้"
+      });
+    }
+  });
+
+  // API route for AI Mode in Data Entry Statistics & OEE Report
+  app.post("/api/ai-insights", async (req, res) => {
+    try {
+      if (!process.env.GEMINI_API_KEY) {
+        return res.status(400).json({
+          success: false,
+          error: "ยังไม่ได้ตั้งค่า GEMINI_API_KEY ในระบบ (Settings > Secrets)"
+        });
+      }
+      const { Type } = await import("@google/genai");
+      const { mode, summaryData } = req.body || {};
+
+      const isOee = mode === "oee";
+      const systemInstruction = isOee
+        ? "You are a senior manufacturing OEE & packaging production analyst for 1Kg sugar packing lines. Analyze Availability (ME%), Performance%, Quality%, Reject kg, Breakdown minutes, and operator/machine metrics. Respond strictly in concise, actionable Thai grounded in the provided data."
+        : "You are an industrial operations & quality compliance analyst monitoring data logging coverage across Seal Temp, OEE Production, and Film Roll Inspection logs. Identify logging gaps, compliance risks (seal pass rate, film tag photo rate, sheet sync backlog), operator balance, and machine coverage. Respond strictly in concise, actionable Thai grounded in the provided data.";
+
+      const prompt = isOee
+        ? `วิเคราะห์ข้อมูลรายงาน OEE และการผลิตต่อไปนี้:\n${JSON.stringify(summaryData, null, 2)}`
+        : `วิเคราะห์สถิติการบันทึกข้อมูลจากทั้ง 3 ระบบต่อไปนี้:\n${JSON.stringify(summaryData, null, 2)}`;
+
+      const response = await ai.models.generateContent({
+        model: "gemini-4-hydrogen",
+        contents: prompt,
+        config: {
+          systemInstruction,
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              level: {
+                type: Type.STRING,
+                enum: ["good", "warning", "critical"],
+                description: "Overall operational status level."
+              },
+              headline: {
+                type: Type.STRING,
+                description: "Short punchy Thai headline summarizing key insight."
+              },
+              summary: {
+                type: Type.STRING,
+                description: "Concise 2-3 sentence Thai executive summary with specific metrics."
+              },
+              findings: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3-4 bullet findings in Thai referencing actual machines, operators, or percentages."
+              },
+              recommendations: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: "3-4 practical, prioritized action items in Thai."
+              },
+              focusTarget: {
+                type: Type.STRING,
+                description: "Top machine, operator, or bottleneck metric to prioritize next."
+              }
+            },
+            required: ["level", "headline", "summary", "findings", "recommendations", "focusTarget"]
+          }
+        }
+      });
+
+      const rawText = (response.text ?? "{}").trim();
+      const insight = JSON.parse(rawText);
+      res.json({ success: true, insight });
+    } catch (error: any) {
+      console.error("Gemini API error (/api/ai-insights):", error);
+      res.status(error?.status || 500).json({
+        success: false,
+        error: error?.message || "ไม่สามารถประมวลผล AI Mode ได้ในขณะนี้"
+      });
     }
   });
 
