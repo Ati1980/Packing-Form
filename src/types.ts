@@ -51,4 +51,6 @@ export interface InspectionRecord {
   backedUpToSheet?: boolean;
   backedUpAt?: string | null;
   _docId?: string;
+  _fromSheet?: boolean;
+  _pendingFirestore?: boolean;
 }

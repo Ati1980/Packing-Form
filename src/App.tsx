@@ -1059,10 +1059,10 @@ export default function App() {
       if (oeeRes.status === 'fulfilled' && oeeRes.value?.data) {
         setRecords(oeeRes.value.data);
       }
-      if (sealRes.status === 'fulfilled' && sealRes.value && sealRes.value.length > 0) {
+      if (sealRes.status === 'fulfilled' && Array.isArray(sealRes.value)) {
         setSealTempRecords(sealRes.value);
       }
-      if (filmRes.status === 'fulfilled' && filmRes.value && filmRes.value.length > 0) {
+      if (filmRes.status === 'fulfilled' && Array.isArray(filmRes.value)) {
         setFilmRecords(filmRes.value);
       }
     });
@@ -1103,12 +1103,13 @@ export default function App() {
     setIsSyncingSheets(true);
     try {
       const [oeeRes, sealTemp, filmRoll] = await Promise.all([
-        DatabaseService.fetchRecords(true),
+        DatabaseService.fetchRecords(true, { reconcileWithSheet: true }),
         DatabaseService.fetchSealTempRecords({
           year: sealFilterYear === 'all' ? 'all' : Number(sealFilterYear),
-          quarter: sealFilterQuarter as SealQuarter | 'all'
+          quarter: sealFilterQuarter as SealQuarter | 'all',
+          reconcileWithSheet: true
         }),
-        DatabaseService.fetchFilmRollRecords()
+        DatabaseService.fetchFilmRollRecords({ reconcileWithSheet: true })
       ]);
       setRecords(oeeRes.data);
       setSealTempRecords(sealTemp);

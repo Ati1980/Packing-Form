@@ -6,6 +6,7 @@ import {
   getDocs,
   setDoc,
   updateDoc,
+  deleteDoc,
   getDoc,
   getDocFromServer,
   doc,
@@ -574,17 +575,17 @@ export const DatabaseService = {
     }
   },
 
-  async fetchGoogleSheetViaGVizWithMeta(sheetId: string, sheetName?: string): Promise<{ rows: any[]; sig: string | null }> {
+  async fetchGoogleSheetViaGVizWithMeta(sheetId: string, sheetName?: string): Promise<{ ok: boolean; rows: any[]; sig: string | null }> {
     try {
       const sheetParam = sheetName ? `&sheet=${encodeURIComponent(sheetName)}` : '';
       const url = `https://docs.google.com/spreadsheets/d/${sheetId}/gviz/tq?tqx=out:json${sheetParam}&_t=${Date.now()}`;
       const res = await fetchWithTimeout(url, {}, 8000);
-      if (!res.ok) return { rows: [], sig: null };
+      if (!res.ok) return { ok: false, rows: [], sig: null };
       const text = await res.text();
       const match = text.match(/google\.visualization\.Query\.setResponse\((.*)\);/s);
       if (match && match[1]) {
         const json = JSON.parse(match[1]);
-        if (json.status === 'error') return { rows: [], sig: null };
+        if (json.status === 'error') return { ok: false, rows: [], sig: null };
         const sig = json.sig ? String(json.sig) : null;
         const cols = (json.table?.cols || []).map((c: any) => c ? (c.label || c.id || '') : '');
         const colCount = cols.length;
@@ -612,12 +613,12 @@ export const DatabaseService = {
           }
           rows[rIdx] = obj;
         }
-        return { rows, sig };
+        return { ok: true, rows, sig };
       }
     } catch (e) {
       console.warn("GViz fetch error:", e);
     }
-    return { rows: [], sig: null };
+    return { ok: false, rows: [], sig: null };
   },
 
   async fetchGoogleSheetViaGViz(sheetId: string, sheetName?: string): Promise<any[]> {
@@ -625,7 +626,7 @@ export const DatabaseService = {
     return rows;
   },
 
-  async fetchViaAppsScript(gasUrl: string, sheetId: string, sheetName: string): Promise<any[]> {
+  async fetchViaAppsScriptWithMeta(gasUrl: string, sheetId: string, sheetName: string): Promise<{ ok: boolean; rows: any[] }> {
     try {
       const requestUrl = `${gasUrl}?action=getAllRecords&sheetId=${encodeURIComponent(sheetId)}&sheetName=${encodeURIComponent(sheetName)}&_t=${Date.now()}`;
       const res = await fetchWithTimeout(requestUrl, {
@@ -634,38 +635,52 @@ export const DatabaseService = {
         redirect: "follow",
         headers: { "Accept": "application/json" }
       }, 5000);
-      if (!res.ok) return [];
+      if (!res.ok) return { ok: false, rows: [] };
       const parsed = await res.json();
-      if (Array.isArray(parsed)) return parsed;
-      if (parsed && Array.isArray(parsed.data)) return parsed.data;
-      if (parsed && Array.isArray(parsed.records)) return parsed.records;
-      if (parsed && Array.isArray(parsed.rows)) return parsed.rows;
+      if (Array.isArray(parsed)) return { ok: true, rows: parsed };
+      if (parsed && Array.isArray(parsed.data)) return { ok: true, rows: parsed.data };
+      if (parsed && Array.isArray(parsed.records)) return { ok: true, rows: parsed.records };
+      if (parsed && Array.isArray(parsed.rows)) return { ok: true, rows: parsed.rows };
     } catch (e) {
       console.warn(`Apps Script fetch error (${sheetName}):`, e);
     }
-    return [];
+    return { ok: false, rows: [] };
   },
 
-  async fetchRecords(forceRefresh = false): Promise<{ data: InspectionRecord[]; synced: boolean }> {
+  async fetchViaAppsScript(gasUrl: string, sheetId: string, sheetName: string): Promise<any[]> {
+    const { rows } = await this.fetchViaAppsScriptWithMeta(gasUrl, sheetId, sheetName);
+    return rows;
+  },
+
+  async fetchRecords(
+    forceRefresh = false,
+    options?: { reconcileWithSheet?: boolean }
+  ): Promise<{ data: InspectionRecord[]; synced: boolean; deletedCount?: number }> {
     const localData = this.getLocalRecords();
     let firestoreRecords: InspectionRecord[] = [];
-    let sheetRecords: InspectionRecord[] = [];
+    let sheetRecords: (InspectionRecord & { _fromSheet?: boolean })[] = [];
 
     const [fsResult, gvizResult] = await Promise.allSettled([
       getDocs(query(collection(db, "oee_records"))),
-      this.fetchGoogleSheetViaGViz(SHEET_ID, SHEET_NAME)
+      this.fetchGoogleSheetViaGVizWithMeta(SHEET_ID, SHEET_NAME)
     ]);
 
-    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+    const fsFetchOk = fsResult.status === 'fulfilled';
+    if (fsFetchOk && !fsResult.value.empty) {
       firestoreRecords = fsResult.value.docs.map(mapFirestoreOeeDoc);
     } else if (fsResult.status === 'rejected') {
       console.warn("Firestore fetch error:", fsResult.reason);
     }
 
+    const gvizMeta = gvizResult.status === 'fulfilled' ? gvizResult.value : { ok: false, rows: [], sig: null };
+    let sheetFetchOk = gvizMeta.ok;
+
     try {
-      let rawSheetRows = gvizResult.status === 'fulfilled' ? gvizResult.value : [];
+      let rawSheetRows = gvizMeta.rows;
       if (rawSheetRows.length === 0) {
-        rawSheetRows = await this.fetchViaAppsScript(GAS_API_URL, SHEET_ID, SHEET_NAME);
+        const gasRes = await this.fetchViaAppsScriptWithMeta(GAS_API_URL, SHEET_ID, SHEET_NAME);
+        if (gasRes.ok) sheetFetchOk = true;
+        if (gasRes.rows.length > 0) rawSheetRows = gasRes.rows;
       }
 
       if (Array.isArray(rawSheetRows) && rawSheetRows.length > 0) {
@@ -700,6 +715,7 @@ export const DatabaseService = {
 
             return {
               id: String(rowId),
+              _fromSheet: true,
               recordType: 'oee' as const,
               machine,
               datetime,
@@ -749,27 +765,50 @@ export const DatabaseService = {
       console.warn("Google Sheet OEE fetch warning:", err);
     }
 
-    const cleanedLocal = (forceRefresh || sheetRecords.length > 0 || firestoreRecords.length > 0)
-      ? localData.filter(r => {
+    const oeeSig = (r: InspectionRecord) =>
+      `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`;
+
+    let deletedCount = 0;
+    if (options?.reconcileWithSheet && sheetFetchOk && firestoreRecords.length > 0) {
+      const sheetIdSet = new Set(sheetRecords.map(r => String(r.id)));
+      const sheetSigSet = new Set(sheetRecords.map(oeeSig));
+      const keptFirestore: InspectionRecord[] = [];
+      for (const r of firestoreRecords) {
+        if (r.backedUpToSheet === true && r._docId && !sheetIdSet.has(String(r.id)) && !sheetSigSet.has(oeeSig(r))) {
+          try {
+            await deleteDoc(doc(db, "oee_records", r._docId));
+            deletedCount++;
+            continue;
+          } catch (delErr) {
+            console.warn(`Reconcile delete OEE (${r._docId}) failed:`, delErr);
+          }
+        }
+        keptFirestore.push(r);
+      }
+      firestoreRecords = keptFirestore;
+    }
+
+    const fsDocIds = new Set(firestoreRecords.map(r => String(r._docId || r.id)));
+    const cleanedLocal = (forceRefresh || sheetFetchOk || fsFetchOk)
+      ? localData.filter((r: any) => {
           if (!r || !r.id) return false;
           const sid = String(r.id);
           if (isLegacyRandomSheetId(sid)) return false;
-          if (sheetRecords.length > 0 && sid.startsWith('gs_')) return false;
+          if (sheetFetchOk && (r._fromSheet || sid.startsWith('gs_') || !r._docId)) return false;
+          if (fsFetchOk && r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) return false;
           return true;
         })
       : localData;
 
     const map = new Map<string, InspectionRecord>();
-    const fsSignatures = new Set(
-      firestoreRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`)
-    );
+    const fsSignatures = new Set(firestoreRecords.map(oeeSig));
 
     [...cleanedLocal, ...firestoreRecords].forEach(r => {
       if (r && r.id) map.set(String(r.id), r);
     });
 
     sheetRecords.forEach(r => {
-      const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`;
+      const sig = oeeSig(r);
       if (!map.has(r.id) && !fsSignatures.has(sig)) {
         map.set(r.id, r);
       }
@@ -777,12 +816,12 @@ export const DatabaseService = {
 
     const combined = sortRecordsDesc(Array.from(map.values()));
 
-    if (combined.length > 0) {
+    if (sheetFetchOk || fsFetchOk || combined.length > 0) {
       this.setLocalRecords(combined);
-      return { data: combined, synced: sheetRecords.length > 0 || firestoreRecords.length > 0 };
+      return { data: combined, synced: sheetFetchOk || fsFetchOk, deletedCount };
     }
 
-    return { data: localData, synced: false };
+    return { data: localData, synced: false, deletedCount: 0 };
   },
 
   async sendOeeToSheet(record: InspectionRecord, sheetName: string = "OEE_logs"): Promise<boolean> {
@@ -905,6 +944,10 @@ export const DatabaseService = {
       if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
         handleFirestoreError(fsErr, OperationType.CREATE, path);
       }
+      const list = this.getLocalRecords().map((r: any) =>
+        r.id === docId ? { ...r, _pendingFirestore: true } : r
+      );
+      this.setLocalRecords(list);
       console.warn("Saved OEE to local cache (Firebase pending):", fsErr);
     }
 
@@ -1001,6 +1044,7 @@ export const DatabaseService = {
 
       out.push({
         id: String(rowId),
+        _fromSheet: true,
         recordType: 'sealTemp' as const,
         machine,
         datetime,
@@ -1054,7 +1098,7 @@ export const DatabaseService = {
     }
   },
 
-  async fetchSealTempRecords(options?: { year?: number | 'all'; quarter?: SealQuarter | 'all' }): Promise<InspectionRecord[]> {
+  async fetchSealTempRecords(options?: { year?: number | 'all'; quarter?: SealQuarter | 'all'; reconcileWithSheet?: boolean }): Promise<InspectionRecord[]> {
     const sealSheetId = "1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y";
     const sealSheetName = "TPM_Logs";
     const sealGasUrl = "https://script.google.com/macros/s/AKfycby1OLawv9WzsLVF6VJ5e86gngNXqYOH1lbUhWG5eu5ouWb3YQPhY6ikugNQq1N1g5NXIg/exec";
@@ -1082,7 +1126,7 @@ export const DatabaseService = {
     }
 
     let firestoreRecords: InspectionRecord[] = [];
-    let sheetRecords: InspectionRecord[] = [];
+    let sheetRecords: (InspectionRecord & { _fromSheet?: boolean })[] = [];
 
     const [fsResult, baseResult, ...quarterResults] = await Promise.allSettled([
       getDocs(query(collection(db, "seal_temp_records"))),
@@ -1090,15 +1134,20 @@ export const DatabaseService = {
       ...targetQuarterSheets.map(qName => this.fetchGoogleSheetViaGVizWithMeta(sealSheetId, qName))
     ]);
 
-    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+    const fsFetchOk = fsResult.status === 'fulfilled';
+    if (fsFetchOk && !fsResult.value.empty) {
       firestoreRecords = fsResult.value.docs.map(mapFirestoreSealDoc);
     } else if (fsResult.status === 'rejected') {
       console.warn("Firestore fetch seal temp error:", fsResult.reason);
     }
 
     const fetchedPrefixes: string[] = [];
+    const baseMeta = baseResult.status === 'fulfilled' ? baseResult.value : { ok: false, rows: [], sig: null };
+    let sheetFetchOk = baseMeta.ok;
+    let foundDistinctQuarterSheet = false;
+    const coveredQuarterSet = new Set<string>();
+
     try {
-      const baseMeta = baseResult.status === 'fulfilled' ? baseResult.value : { rows: [], sig: null };
       const baseSig = baseMeta.sig;
 
       if (baseMeta.rows.length > 0) {
@@ -1106,13 +1155,15 @@ export const DatabaseService = {
         sheetRecords.push(...this.parseSealSheetRows(baseMeta.rows, 'TPM_Logs'));
       }
 
-      let foundDistinctQuarterSheet = false;
       let currentQuarterExists = false;
       for (let i = 0; i < targetQuarterSheets.length; i++) {
         const qName = targetQuarterSheets[i];
         const qRes = quarterResults[i];
         if (!qRes || qRes.status !== 'fulfilled') continue;
-        const { rows, sig } = qRes.value;
+        const { ok, rows, sig } = qRes.value;
+        if (!ok) continue;
+        sheetFetchOk = true;
+        coveredQuarterSet.add(qName);
         // Google GViz silently falls back to the first sheet (TPM_Logs) if a sheet name doesn't exist
         if (sig && baseSig && sig === baseSig && rows.length > 0) {
           continue;
@@ -1144,44 +1195,78 @@ export const DatabaseService = {
       }
 
       if (sheetRecords.length === 0) {
-        const gasRows = await this.fetchViaAppsScript(sealGasUrl, sealSheetId, sealSheetName);
-        if (gasRows.length > 0) {
-          sheetRecords.push(...this.parseSealSheetRows(gasRows, 'TPM_Logs'));
+        const gasRes = await this.fetchViaAppsScriptWithMeta(sealGasUrl, sealSheetId, sealSheetName);
+        if (gasRes.ok) sheetFetchOk = true;
+        if (gasRes.rows.length > 0) {
+          sheetRecords.push(...this.parseSealSheetRows(gasRes.rows, 'TPM_Logs'));
         }
       }
     } catch (err) {
       console.warn("Failed to fetch Seal Temp records from Sheet:", err);
     }
 
-    const cached = this.getLocalSealTempRecords().filter(r => {
+    const sealSig = (r: InspectionRecord) =>
+      `${r.reportDate}|${r.machine}|${r.shift}|${String(r.operator || '').replace(/\s+/g, ' ').trim()}|${r.tempFront}|${r.tempBack}|${r.tempMid}`;
+
+    if (options?.reconcileWithSheet && sheetFetchOk && firestoreRecords.length > 0) {
+      const sheetIdSet = new Set(sheetRecords.map(r => String(r.id)));
+      const sheetSigSet = new Set(sheetRecords.map(sealSig));
+      const keptFirestore: InspectionRecord[] = [];
+      for (const r of firestoreRecords) {
+        const qInfo = getSealQuarterInfoForDate(r.reportDate || r.datetime);
+        const isCovered = !foundDistinctQuarterSheet || coveredQuarterSet.has(qInfo.sheetName);
+        if (
+          isCovered &&
+          r.backedUpToSheet === true &&
+          r._docId &&
+          !sheetIdSet.has(String(r.id)) &&
+          !sheetSigSet.has(sealSig(r))
+        ) {
+          try {
+            await deleteDoc(doc(db, "seal_temp_records", r._docId));
+            continue;
+          } catch (delErr) {
+            console.warn(`Reconcile delete SealTemp (${r._docId}) failed:`, delErr);
+          }
+        }
+        keptFirestore.push(r);
+      }
+      firestoreRecords = keptFirestore;
+    }
+
+    const fsDocIds = new Set(firestoreRecords.map(r => String(r._docId || r.id)));
+    const cached = this.getLocalSealTempRecords().filter((r: any) => {
       if (!r || !r.id) return false;
       const sid = String(r.id);
       if (isLegacyRandomSheetId(sid)) return false;
-      if (sheetRecords.length > 0 && sid.startsWith('gs_seal_')) {
-        for (let i = 0; i < fetchedPrefixes.length; i++) {
-          if (sid.startsWith(fetchedPrefixes[i])) return false;
+      if (sheetFetchOk && (r._fromSheet || !r._docId || sid.startsWith('gs_seal_'))) {
+        if (sid.startsWith('gs_seal_') && fetchedPrefixes.length > 0 && !options?.reconcileWithSheet) {
+          for (let i = 0; i < fetchedPrefixes.length; i++) {
+            if (sid.startsWith(fetchedPrefixes[i])) return false;
+          }
+          return true;
         }
+        return false;
       }
+      if (fsFetchOk && r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) return false;
       return true;
     });
     const map = new Map<string, InspectionRecord>();
-    const fsSignatures = new Set(
-      firestoreRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`)
-    );
+    const fsSignatures = new Set(firestoreRecords.map(sealSig));
 
     [...cached, ...firestoreRecords].forEach(r => {
       if (r && r.id) map.set(String(r.id), r);
     });
 
     sheetRecords.forEach(r => {
-      const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`;
+      const sig = sealSig(r);
       if (!map.has(r.id) && !fsSignatures.has(sig)) {
         map.set(r.id, r);
       }
     });
 
     const combined = sortRecordsDesc(Array.from(map.values()));
-    if (combined.length > 0) {
+    if (sheetFetchOk || fsFetchOk || combined.length > 0) {
       this.setLocalSealTempRecords(combined);
     }
     return combined;
@@ -1301,6 +1386,10 @@ export const DatabaseService = {
       if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
         handleFirestoreError(fsErr, OperationType.CREATE, path);
       }
+      const list = this.getLocalSealTempRecords().map((r: any) =>
+        r.id === docId ? { ...r, _pendingFirestore: true } : r
+      );
+      this.setLocalSealTempRecords(list);
       console.warn("Saved Seal Temp to local cache (Firebase pending):", fsErr);
     }
 
@@ -1365,7 +1454,7 @@ export const DatabaseService = {
     }
   },
 
-  async fetchFilmRollRecords(): Promise<any[]> {
+  async fetchFilmRollRecords(options?: { reconcileWithSheet?: boolean }): Promise<any[]> {
     const filmSheetId = "1RZKQqR3hGMA4aRnUrCTrXDkRDo0tOqutdEo1PKnYm-0";
     const filmSheetName = "FilmRoll_logs";
     const gasUrl = "https://script.google.com/macros/s/AKfycbxhbORz5XB6pjqDaQWLt0cV7kuxC_YArKfh5a5veeRdXWSCvBRbhknlJkuY6LNiqUcO-w/exec";
@@ -1375,19 +1464,25 @@ export const DatabaseService = {
 
     const [fsResult, gvizResult] = await Promise.allSettled([
       getDocs(query(collection(db, "film_roll_records"))),
-      this.fetchGoogleSheetViaGViz(filmSheetId, filmSheetName)
+      this.fetchGoogleSheetViaGVizWithMeta(filmSheetId, filmSheetName)
     ]);
 
-    if (fsResult.status === 'fulfilled' && !fsResult.value.empty) {
+    const fsFetchOk = fsResult.status === 'fulfilled';
+    if (fsFetchOk && !fsResult.value.empty) {
       firestoreRecords = fsResult.value.docs.map(mapFirestoreFilmDoc);
     } else if (fsResult.status === 'rejected') {
       console.warn("Firestore fetch film roll error:", fsResult.reason);
     }
 
+    const gvizMeta = gvizResult.status === 'fulfilled' ? gvizResult.value : { ok: false, rows: [], sig: null };
+    let sheetFetchOk = gvizMeta.ok;
+
     try {
-      let rawSheetRows = gvizResult.status === 'fulfilled' ? gvizResult.value : [];
+      let rawSheetRows = gvizMeta.rows;
       if (rawSheetRows.length === 0) {
-        rawSheetRows = await this.fetchViaAppsScript(gasUrl, filmSheetId, filmSheetName);
+        const gasRes = await this.fetchViaAppsScriptWithMeta(gasUrl, filmSheetId, filmSheetName);
+        if (gasRes.ok) sheetFetchOk = true;
+        if (gasRes.rows.length > 0) rawSheetRows = gasRes.rows;
       }
 
       if (Array.isArray(rawSheetRows) && rawSheetRows.length > 0) {
@@ -1417,6 +1512,7 @@ export const DatabaseService = {
 
             return {
               id: String(rowId),
+              _fromSheet: true,
               machine,
               operator,
               shift,
@@ -1433,31 +1529,52 @@ export const DatabaseService = {
       console.warn("Failed to fetch Film Roll records from Sheet:", err);
     }
 
-    const cached = this.getLocalFilmRollRecords().filter(r => {
+    const filmSig = (r: any) =>
+      `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`;
+
+    if (options?.reconcileWithSheet && sheetFetchOk && firestoreRecords.length > 0) {
+      const sheetIdSet = new Set(sheetRecords.map(r => String(r.id)));
+      const sheetSigSet = new Set(sheetRecords.map(filmSig));
+      const keptFirestore: any[] = [];
+      for (const r of firestoreRecords) {
+        if (r.backedUpToSheet === true && r._docId && !sheetIdSet.has(String(r.id)) && !sheetSigSet.has(filmSig(r))) {
+          try {
+            await deleteDoc(doc(db, "film_roll_records", r._docId));
+            continue;
+          } catch (delErr) {
+            console.warn(`Reconcile delete FilmRoll (${r._docId}) failed:`, delErr);
+          }
+        }
+        keptFirestore.push(r);
+      }
+      firestoreRecords = keptFirestore;
+    }
+
+    const fsDocIds = new Set(firestoreRecords.map(r => String(r._docId || r.id)));
+    const cached = this.getLocalFilmRollRecords().filter((r: any) => {
       if (!r || !r.id) return false;
       const sid = String(r.id);
       if (isLegacyRandomSheetId(sid)) return false;
-      if (sheetRecords.length > 0 && sid.startsWith('gs_')) return false;
+      if (sheetFetchOk && (r._fromSheet || !r._docId || sid.startsWith('gs_'))) return false;
+      if (fsFetchOk && r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) return false;
       return true;
     });
     const map = new Map<string, any>();
-    const fsSignatures = new Set(
-      firestoreRecords.map(r => `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`)
-    );
+    const fsSignatures = new Set(firestoreRecords.map(filmSig));
 
     [...cached, ...firestoreRecords].forEach(r => {
       if (r && r.id) map.set(String(r.id), r);
     });
 
     sheetRecords.forEach(r => {
-      const sig = `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`;
+      const sig = filmSig(r);
       if (!map.has(r.id) && !fsSignatures.has(sig)) {
         map.set(r.id, r);
       }
     });
 
     const combined = sortRecordsDesc(Array.from(map.values()));
-    if (combined.length > 0) {
+    if (sheetFetchOk || fsFetchOk || combined.length > 0) {
       this.setLocalFilmRollRecords(combined);
     }
     return combined;
@@ -1532,6 +1649,10 @@ export const DatabaseService = {
       if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
         handleFirestoreError(fsErr, OperationType.CREATE, path);
       }
+      const list = this.getLocalFilmRollRecords().map((r: any) =>
+        r.id === docId ? { ...r, _pendingFirestore: true } : r
+      );
+      this.setLocalFilmRollRecords(list);
       console.warn("Saved Film Roll to local cache (Firebase pending):", fsErr);
     }
 
@@ -1542,14 +1663,18 @@ export const DatabaseService = {
   },
 
   mergeOeeRecords(existingList: InspectionRecord[], fsRecords: InspectionRecord[]): InspectionRecord[] {
+    const fsDocIds = new Set(fsRecords.map(r => String(r._docId || r.id)));
     const fsSignatures = new Set(
       fsRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`)
     );
     const map = new Map<string, InspectionRecord>();
     for (let i = 0; i < existingList.length; i++) {
-      const r = existingList[i];
+      const r: any = existingList[i];
       if (!r || !r.id) continue;
       const sid = String(r.id);
+      if (r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) {
+        continue;
+      }
       if (sid.startsWith('gs_')) {
         const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.actualKg}|${r.goodKg}`;
         if (fsSignatures.has(sig)) continue;
@@ -1566,16 +1691,20 @@ export const DatabaseService = {
   },
 
   mergeSealTempRecords(existingList: InspectionRecord[], fsRecords: InspectionRecord[]): InspectionRecord[] {
+    const fsDocIds = new Set(fsRecords.map(r => String(r._docId || r.id)));
     const fsSignatures = new Set(
-      fsRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`)
+      fsRecords.map(r => `${r.reportDate}|${r.machine}|${r.shift}|${String(r.operator || '').replace(/\s+/g, ' ').trim()}|${r.tempFront}|${r.tempBack}|${r.tempMid}`)
     );
     const map = new Map<string, InspectionRecord>();
     for (let i = 0; i < existingList.length; i++) {
-      const r = existingList[i];
+      const r: any = existingList[i];
       if (!r || !r.id) continue;
       const sid = String(r.id);
+      if (r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) {
+        continue;
+      }
       if (sid.startsWith('gs_seal_')) {
-        const sig = `${r.reportDate}|${r.machine}|${r.shift}|${r.operator}|${r.tempFront}|${r.tempBack}|${r.tempMid}`;
+        const sig = `${r.reportDate}|${r.machine}|${r.shift}|${String(r.operator || '').replace(/\s+/g, ' ').trim()}|${r.tempFront}|${r.tempBack}|${r.tempMid}`;
         if (fsSignatures.has(sig)) continue;
       }
       map.set(sid, r);
@@ -1590,6 +1719,7 @@ export const DatabaseService = {
   },
 
   mergeFilmRollRecords(existingList: any[], fsRecords: any[]): any[] {
+    const fsDocIds = new Set(fsRecords.map(r => String(r._docId || r.id)));
     const fsSignatures = new Set(
       fsRecords.map(r => `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`)
     );
@@ -1598,6 +1728,9 @@ export const DatabaseService = {
       const r = existingList[i];
       if (!r || !r.id) continue;
       const sid = String(r.id);
+      if (r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) {
+        continue;
+      }
       if (sid.startsWith('gs_film')) {
         const sig = `${normalizeReportDate(r.filmDate, r.datetime)}|${r.machine}|${r.shift}|${r.operator}|${r.supplier}|${r.changeTime}`;
         if (fsSignatures.has(sig)) continue;
@@ -1830,9 +1963,9 @@ export const DatabaseService = {
     synced: boolean;
   }> {
     const [oeeRes, sealTemp, filmRoll] = await Promise.all([
-      this.fetchRecords(true),
-      this.fetchSealTempRecords(),
-      this.fetchFilmRollRecords()
+      this.fetchRecords(true, { reconcileWithSheet: true }),
+      this.fetchSealTempRecords({ year: 'all', quarter: 'all', reconcileWithSheet: true }),
+      this.fetchFilmRollRecords({ reconcileWithSheet: true })
     ]);
     return {
       oee: oeeRes.data,
