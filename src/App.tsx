@@ -3807,121 +3807,195 @@ export default function App() {
                           <p className="text-xs text-slate-500">ลองปรับตัวกรอง หรือกรอกพารามิเตอร์ในแท็บ "บันทึกข้อมูล"</p>
                         </div>
                       ) : (
-                        <div className="space-y-4">
-                          <div className="flex flex-col gap-2">
-                            {filteredSeal.slice(0, sealVisibleCount).map((r, idx) => {
-                              const m = MACHINES.find(item => item.name === r.machine) || { id: 1, name: r.machine, color: '#3b82f6' };
-                              const ok = recordOk(r);
-                              return (
-                                <article
-                                  key={r.id || `seal-${idx}`}
-                                  className={`rounded-2xl backdrop-blur-xl border border-slate-200/90 overflow-hidden transition-all hover:shadow-md hover:border-blue-300 ${cardBg}`}
-                                >
-                                  {/* Row 1: Machine, Shift, Operator, Time, 4 Numeric Metrics, Status */}
-                                  <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-2 px-3 py-2 bg-slate-50/75 border-b border-slate-200/80">
-                                    <div className="lg:col-span-5 flex items-center gap-2 flex-wrap">
-                                      <span
-                                        className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-xs font-display shrink-0"
-                                        style={{ backgroundColor: m.color }}
-                                      >
-                                        <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
-                                        {m.name}
-                                      </span>
-                                      <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 shrink-0">
-                                        กะ {r.shift || '-'} • {r.shiftType === '12h' ? '12 ชม.' : '8 ชม.'}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
-                                        <UserCheck className="w-3.5 h-3.5 text-blue-500 shrink-0" />
-                                        {r.operator || '-'}
-                                      </span>
-                                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
-                                        <Clock className="w-3 h-3 shrink-0" />
-                                        {formatDDMMYYYY(r.datetime)}
-                                      </span>
-                                    </div>
+                        <div className="space-y-3">
+                          {(() => {
+                            const visibleSealLogs = filteredSeal.slice(0, sealVisibleCount);
+                            const getSealRowKey = (r: any, idx: number) =>
+                              String(r.id || `seal-${r.datetime || ''}-${r.machine || ''}-${idx}`);
+                            const allVisibleExpanded =
+                              visibleSealLogs.length > 0 &&
+                              visibleSealLogs.every((r, idx) => !!expandedCards[getSealRowKey(r, idx)]);
+                            const toggleSealRow = (rowKey: string) => {
+                              setExpandedCards(prev => ({ ...prev, [rowKey]: !prev[rowKey] }));
+                            };
+                            const toggleAllVisibleSealRows = () => {
+                              const nextVal = !allVisibleExpanded;
+                              setExpandedCards(prev => {
+                                const next = { ...prev };
+                                visibleSealLogs.forEach((r, idx) => {
+                                  next[getSealRowKey(r, idx)] = nextVal;
+                                });
+                                return next;
+                              });
+                            };
 
-                                    <div className="lg:col-span-6 grid grid-cols-4 divide-x divide-slate-200 bg-white rounded-xl border border-slate-200/90 py-1 text-center">
-                                      <div className="px-2">
-                                        <span className="text-[9px] text-slate-400 block leading-tight">ความเร็ว</span>
-                                        <span className="font-mono font-bold text-xs text-slate-800">
-                                          {r.speed ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">bag/m</span>
-                                        </span>
-                                      </div>
-                                      <div className="px-2">
-                                        <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลบน' : 'ซีลหน้า'}</span>
-                                        <span className={`font-mono font-bold text-xs ${r.tfStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                          {r.tempFront ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
-                                        </span>
-                                      </div>
-                                      <div className="px-2">
-                                        <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลล่าง' : 'ซีลหลัง'}</span>
-                                        <span className={`font-mono font-bold text-xs ${r.tbStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                          {r.tempBack ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
-                                        </span>
-                                      </div>
-                                      <div className="px-2">
-                                        <span className="text-[9px] text-slate-400 block leading-tight">ซีลกลาง</span>
-                                        <span className={`font-mono font-bold text-xs ${r.tmStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
-                                          {r.tempMid ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
-                                        </span>
-                                      </div>
-                                    </div>
-
-                                    <div className="lg:col-span-1 flex justify-end">
-                                      <span
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
-                                          ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
-                                        }`}
-                                      >
-                                        {ok ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                                        {ok ? 'ผ่านทั้งหมด' : 'ไม่ผ่าน'}
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Row 2: 6 Checklist Columns + Notes */}
-                                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 px-3 py-1.5 bg-white/95 text-[11px]">
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 flex-1 border border-slate-200/80 rounded-xl bg-slate-50/50 overflow-hidden">
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">🏷️ Lot</span>
-                                        {renderChecklistBadge(r.lot)}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">🛠️ เทปล่อน</span>
-                                        {renderChecklistBadge(r.teflon)}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">📦 Seal บน</span>
-                                        {renderChecklistBadge(r.packSealTop)}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">📦 Seal กลาง</span>
-                                        {renderChecklistBadge(r.packSealMid)}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">📦 Seal ล่าง</span>
-                                        {renderChecklistBadge(r.packSealBot)}
-                                      </div>
-                                      <div className="flex items-center justify-between gap-1 px-2 py-1">
-                                        <span className="font-bold text-slate-600 truncate">🎯 รูเข็ม</span>
-                                        {renderChecklistBadge(r.hole)}
-                                      </div>
-                                    </div>
-
-                                    {r.notes && (
-                                      <div
-                                        title={r.notes}
-                                        className="px-2.5 py-1 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11px] text-slate-700 flex items-center gap-1.5 lg:max-w-[260px] shrink-0"
-                                      >
-                                        <MessageSquare className="w-3 h-3 text-blue-500 shrink-0" />
-                                        <span className="truncate">{r.notes}</span>
-                                      </div>
+                            return (
+                              <>
+                                <div className="flex items-center justify-between gap-2 px-1">
+                                  <span className="text-[11px] font-semibold text-slate-600">
+                                    แสดง {visibleSealLogs.length} จาก {filteredSeal.length} รายการ (แตะที่แถวเพื่อพับ/ขยายรายละเอียด)
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={toggleAllVisibleSealRows}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/90 hover:bg-white border border-slate-200 text-slate-700 text-[11px] font-bold shadow-xs transition shrink-0"
+                                  >
+                                    {allVisibleExpanded ? (
+                                      <>
+                                        <ChevronUp className="w-3.5 h-3.5 text-blue-600" />
+                                        <span>พับทั้งหมด</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <ChevronDown className="w-3.5 h-3.5 text-blue-600" />
+                                        <span>ขยายทั้งหมด</span>
+                                      </>
                                     )}
-                                  </div>
-                                </article>
-                              );
-                            })}
-                          </div>
+                                  </button>
+                                </div>
+
+                                <div className="flex flex-col gap-2">
+                                  {visibleSealLogs.map((r, idx) => {
+                                    const m = MACHINES.find(item => item.name === r.machine) || { id: 1, name: r.machine, color: '#3b82f6' };
+                                    const ok = recordOk(r);
+                                    const rowKey = getSealRowKey(r, idx);
+                                    const isRowExpanded = !!expandedCards[rowKey];
+                                    return (
+                                      <article
+                                        key={r.id || `seal-${idx}`}
+                                        className={`rounded-2xl backdrop-blur-xl border border-slate-200/90 overflow-hidden transition-all hover:shadow-md hover:border-blue-300 ${cardBg}`}
+                                      >
+                                        {/* Row 1: Machine, Shift, Operator, Time, 4 Numeric Metrics, Status & Collapse Toggle */}
+                                        <div
+                                          role="button"
+                                          tabIndex={0}
+                                          aria-expanded={isRowExpanded}
+                                          onClick={() => toggleSealRow(rowKey)}
+                                          onKeyDown={(e) => {
+                                            if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault();
+                                              toggleSealRow(rowKey);
+                                            }
+                                          }}
+                                          className={`grid grid-cols-1 lg:grid-cols-12 items-center gap-2 px-3 py-2 bg-slate-50/75 hover:bg-slate-100/75 cursor-pointer select-none transition-colors ${
+                                            isRowExpanded ? 'border-b border-slate-200/80' : ''
+                                          }`}
+                                        >
+                                          <div className="lg:col-span-5 flex items-center gap-2 flex-wrap">
+                                            <span
+                                              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-xs font-display shrink-0"
+                                              style={{ backgroundColor: m.color }}
+                                            >
+                                              <span className="w-1.5 h-1.5 rounded-full bg-white"></span>
+                                              {m.name}
+                                            </span>
+                                            <span className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 shrink-0">
+                                              กะ {r.shift || '-'} • {r.shiftType === '12h' ? '12 ชม.' : '8 ชม.'}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700">
+                                              <UserCheck className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                                              {r.operator || '-'}
+                                            </span>
+                                            <span className="inline-flex items-center gap-1 text-[11px] font-mono text-slate-500">
+                                              <Clock className="w-3 h-3 shrink-0" />
+                                              {formatDDMMYYYY(r.datetime)}
+                                            </span>
+                                          </div>
+
+                                          <div className="lg:col-span-5 grid grid-cols-4 divide-x divide-slate-200 bg-white rounded-xl border border-slate-200/90 py-1 text-center">
+                                            <div className="px-2">
+                                              <span className="text-[9px] text-slate-400 block leading-tight">ความเร็ว</span>
+                                              <span className="font-mono font-bold text-xs text-slate-800">
+                                                {r.speed ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">bag/m</span>
+                                              </span>
+                                            </div>
+                                            <div className="px-2">
+                                              <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลบน' : 'ซีลหน้า'}</span>
+                                              <span className={`font-mono font-bold text-xs ${r.tfStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                                {r.tempFront ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                              </span>
+                                            </div>
+                                            <div className="px-2">
+                                              <span className="text-[9px] text-slate-400 block leading-tight">{m.id <= 2 ? 'ซีลล่าง' : 'ซีลหลัง'}</span>
+                                              <span className={`font-mono font-bold text-xs ${r.tbStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                                {r.tempBack ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                              </span>
+                                            </div>
+                                            <div className="px-2">
+                                              <span className="text-[9px] text-slate-400 block leading-tight">ซีลกลาง</span>
+                                              <span className={`font-mono font-bold text-xs ${r.tmStatus === 'fail' ? 'text-rose-600' : 'text-slate-800'}`}>
+                                                {r.tempMid ?? '-'} <span className="text-[9px] font-sans font-normal text-slate-400">°C</span>
+                                              </span>
+                                            </div>
+                                          </div>
+
+                                          <div className="lg:col-span-2 flex items-center justify-between lg:justify-end gap-1.5">
+                                            <span
+                                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold whitespace-nowrap ${
+                                                ok ? 'bg-emerald-100 text-emerald-700' : 'bg-rose-100 text-rose-700'
+                                              }`}
+                                            >
+                                              {ok ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                                              {ok ? 'ผ่านทั้งหมด' : 'ไม่ผ่าน'}
+                                            </span>
+                                            <span
+                                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-bold bg-white border border-slate-200 text-slate-600 whitespace-nowrap"
+                                              aria-hidden="true"
+                                            >
+                                              <span>{isRowExpanded ? 'พับ' : 'รายละเอียด'}</span>
+                                              <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isRowExpanded ? 'rotate-180 text-blue-600' : 'text-slate-500'}`} />
+                                            </span>
+                                          </div>
+                                        </div>
+
+                                        {/* Row 2: 6 Checklist Columns + Notes (Collapsible) */}
+                                        {isRowExpanded && (
+                                          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 px-3 py-1.5 bg-white/95 text-[11px]">
+                                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 flex-1 border border-slate-200/80 rounded-xl bg-slate-50/50 overflow-hidden">
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">🏷️ Lot</span>
+                                                {renderChecklistBadge(r.lot)}
+                                              </div>
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">🛠️ เทปล่อน</span>
+                                                {renderChecklistBadge(r.teflon)}
+                                              </div>
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">📦 Seal บน</span>
+                                                {renderChecklistBadge(r.packSealTop)}
+                                              </div>
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">📦 Seal กลาง</span>
+                                                {renderChecklistBadge(r.packSealMid)}
+                                              </div>
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">📦 Seal ล่าง</span>
+                                                {renderChecklistBadge(r.packSealBot)}
+                                              </div>
+                                              <div className="flex items-center justify-between gap-1 px-2 py-1">
+                                                <span className="font-bold text-slate-600 truncate">🎯 รูเข็ม</span>
+                                                {renderChecklistBadge(r.hole)}
+                                              </div>
+                                            </div>
+
+                                            {r.notes && (
+                                              <div
+                                                title={r.notes}
+                                                className="px-2.5 py-1 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11px] text-slate-700 flex items-center gap-1.5 lg:max-w-[260px] shrink-0"
+                                              >
+                                                <MessageSquare className="w-3 h-3 text-blue-500 shrink-0" />
+                                                <span className="truncate">{r.notes}</span>
+                                              </div>
+                                            )}
+                                          </div>
+                                        )}
+                                      </article>
+                                    );
+                                  })}
+                                </div>
+                              </>
+                            );
+                          })()}
                           {filteredSeal.length > sealVisibleCount && (
                             <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
                               <button
