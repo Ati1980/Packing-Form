@@ -1,8 +1,8 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: 'Roboto', 'Noto Sans Thai', 'IBM Plex Sans Thai', 'Open Sans', system-ui, -apple-system, sans-serif;
-  --font-display: 'Poppins', 'Prompt', 'Noto Sans Thai', 'Lato', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Roboto', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+  --font-display: 'Prompt', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
   --font-mono: 'Roboto Mono', 'Noto Sans Thai', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -12,7 +12,8 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    text-rendering: optimizeLegibility;
+    text-rendering: optimizeSpeed;
+    overscroll-behavior-y: contain;
   }
 
   input,
@@ -20,6 +21,17 @@
   textarea,
   button {
     font-family: inherit;
+  }
+
+  button,
+  a,
+  select,
+  input,
+  textarea,
+  summary,
+  [role='button'] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 
   .font-mono {
@@ -173,6 +185,49 @@
 .animate-text-flow {
   background-size: 220% auto;
   animation: text-gradient-flow 4s ease-in-out infinite;
+}
+
+@media (max-width: 767px), (hover: none) and (pointer: coarse) {
+  .animate-glass-bg {
+    animation: none !important;
+    will-change: auto !important;
+    transform: none !important;
+  }
+
+  .animate-glass-orb,
+  .animate-glass-orb-alt {
+    animation: none !important;
+    will-change: auto !important;
+  }
+
+  .glass-sheen::after {
+    display: none !important;
+    animation: none !important;
+  }
+
+  .glass-panel,
+  .backdrop-blur-2xl,
+  .backdrop-blur-xl,
+  .backdrop-blur-lg {
+    backdrop-filter: blur(6px) !important;
+    -webkit-backdrop-filter: blur(6px) !important;
+  }
+
+  tbody.backdrop-blur-md,
+  input.backdrop-blur-md,
+  select.backdrop-blur-md,
+  textarea.backdrop-blur-md {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .glass-panel-hover:hover {
+    transform: none !important;
+  }
+
+  .overflow-x-auto {
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

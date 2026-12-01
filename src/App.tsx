@@ -16,9 +16,8 @@ import {
   SlidersHorizontal, Minus, Plus, CalendarClock, Flame,
   History, Inbox, AlertTriangle, MessageSquare, Copy
 } from 'lucide-react';
-import Chart from 'chart.js/auto';
-import * as XLSX from 'xlsx-js-style';
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import type Chart from 'chart.js/auto';
+import type * as XLSXType from 'xlsx-js-style';
 import { Machine, InspectionRecord } from './types';
 import {
   DatabaseService,
@@ -29,7 +28,6 @@ import {
   getSealQuarterInfoForDate,
   getSealQuarterSheetName
 } from './services/database';
-import { TPM_QUARTERLY_APPS_SCRIPT } from './services/sealAppsScript';
 import {
   AiInsightResult,
   analyzeStatsLocally,
@@ -737,7 +735,19 @@ export default function App() {
   const [showSealQuarterModal, setShowSealQuarterModal] = useState<boolean>(false);
   const [sealQuarterModalYear, setSealQuarterModalYear] = useState<number>(() => new Date().getFullYear());
   const [copiedSealScript, setCopiedSealScript] = useState<boolean>(false);
+  const [sealAppsScriptCode, setSealAppsScriptCode] = useState<string>('');
   const [isArchivingSealSheets, setIsArchivingSealSheets] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!showSealQuarterModal || sealAppsScriptCode) return;
+    let cancelled = false;
+    import('./services/sealAppsScript').then(({ TPM_QUARTERLY_APPS_SCRIPT }) => {
+      if (!cancelled) setSealAppsScriptCode(TPM_QUARTERLY_APPS_SCRIPT);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showSealQuarterModal, sealAppsScriptCode]);
 
   // OEE History Filters
   const [oeeFilterYear, setOeeFilterYear] = useState<string>('all');
@@ -1047,25 +1057,44 @@ export default function App() {
       }
     });
 
-    Promise.allSettled([
-      DatabaseService.fetchRecords(),
-      DatabaseService.fetchSealTempRecords(),
-      DatabaseService.fetchFilmRollRecords()
-    ]).then(([oeeRes, sealRes, filmRes]) => {
+    const runInitialSheetSync = () => {
       if (!active) return;
-      if (oeeRes.status === 'fulfilled' && oeeRes.value?.data) {
-        setRecords(oeeRes.value.data);
-      }
-      if (sealRes.status === 'fulfilled' && Array.isArray(sealRes.value)) {
-        setSealTempRecords(sealRes.value);
-      }
-      if (filmRes.status === 'fulfilled' && Array.isArray(filmRes.value)) {
-        setFilmRecords(filmRes.value);
-      }
-    });
+      Promise.allSettled([
+        DatabaseService.fetchRecords(),
+        DatabaseService.fetchSealTempRecords(),
+        DatabaseService.fetchFilmRollRecords()
+      ]).then(([oeeRes, sealRes, filmRes]) => {
+        if (!active) return;
+        if (oeeRes.status === 'fulfilled' && oeeRes.value?.data) {
+          setRecords(oeeRes.value.data);
+        }
+        if (sealRes.status === 'fulfilled' && Array.isArray(sealRes.value)) {
+          setSealTempRecords(sealRes.value);
+        }
+        if (filmRes.status === 'fulfilled' && Array.isArray(filmRes.value)) {
+          setFilmRecords(filmRes.value);
+        }
+      });
+    };
+
+    const winWithIdle = window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let idleId: number | null = null;
+    let syncTimer: ReturnType<typeof setTimeout> | null = null;
+    if (typeof winWithIdle.requestIdleCallback === 'function') {
+      idleId = winWithIdle.requestIdleCallback(runInitialSheetSync, { timeout: 600 });
+    } else {
+      syncTimer = setTimeout(runInitialSheetSync, 350);
+    }
 
     return () => {
       active = false;
+      if (idleId !== null && typeof winWithIdle.cancelIdleCallback === 'function') {
+        winWithIdle.cancelIdleCallback(idleId);
+      }
+      if (syncTimer !== null) clearTimeout(syncTimer);
       unsubOee();
       unsubSeal();
       unsubFilm();
@@ -1161,7 +1190,13 @@ export default function App() {
 
   const handleCopySealAppsScript = async () => {
     try {
-      await navigator.clipboard.writeText(TPM_QUARTERLY_APPS_SCRIPT);
+      let code = sealAppsScriptCode;
+      if (!code) {
+        const mod = await import('./services/sealAppsScript');
+        code = mod.TPM_QUARTERLY_APPS_SCRIPT;
+        setSealAppsScriptCode(code);
+      }
+      await navigator.clipboard.writeText(code);
       setCopiedSealScript(true);
       showToast('คัดลอกโค้ด Google Apps Script (แยก 4 ไตรมาส/ปี) แล้ว');
       setTimeout(() => setCopiedSealScript(false), 3000);
@@ -1399,7 +1434,8 @@ export default function App() {
     }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
+    const XLSX = await import('xlsx-js-style');
     const ws = XLSX.utils.json_to_sheet(records.map(r => ({
       'Machine': r.machine,
       'Datetime': formatDDMMYYYY(r.datetime),
@@ -1424,7 +1460,8 @@ export default function App() {
     showToast('ส่งออกไฟล์ Excel สำเร็จ ✔');
   };
 
-  const handleExportDashboardExcel = () => {
+  const handleExportDashboardExcel = async () => {
+    const XLSX = await import('xlsx-js-style');
     const recordOperators = Array.from(new Set(filteredDashRecords.map(r => r.operator).filter(Boolean)));
     const activeOperators = recordOperators.length > 0 ? recordOperators : INSPECTORS.map(i => i.name);
     const displayOperators = activeOperators.filter(opName => {
@@ -1668,7 +1705,7 @@ export default function App() {
       };
     };
 
-    const ws: XLSX.WorkSheet = {};
+    const ws: XLSXType.WorkSheet = {};
     const setCell = (r: number, c: number, cell: any) => {
       ws[XLSX.utils.encode_cell({ r, c })] = cell;
     };
@@ -1738,7 +1775,7 @@ export default function App() {
     });
 
     // Data rows starting at Row 3
-    const rowHeights: XLSX.RowInfo[] = [
+    const rowHeights: XLSXType.RowInfo[] = [
       { hpt: 28 },
       { hpt: 22 },
       { hpt: 26 }
@@ -1854,67 +1891,72 @@ export default function App() {
 
     if (recs.length === 0) return;
 
-    const labels = recs.map(r => {
-      const d = new Date(r.datetime);
-      return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    let cancelled = false;
+    import('chart.js/auto').then(({ default: ChartCtor }) => {
+      if (cancelled) return;
+      const labels = recs.map(r => {
+        const d = new Date(r.datetime);
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      });
+      const speeds = recs.map(r => r.speed);
+      const gridColor = '#e2e8f0';
+      const textColor = '#334155';
+      ChartCtor.defaults.font.family = "'Roboto', 'Noto Sans Thai', sans-serif";
+
+      if (speedChartInstance.current) speedChartInstance.current.destroy();
+      if (tempChartInstance.current) tempChartInstance.current.destroy();
+
+      if (speedChartRef.current) {
+        speedChartInstance.current = new ChartCtor(speedChartRef.current, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [{
+              label: 'Speed (bag/min)',
+              data: speeds,
+              borderColor: '#2563eb',
+              backgroundColor: 'rgba(37, 99, 235, 0.12)',
+              tension: 0.35,
+              fill: true,
+              pointRadius: 4
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { display: false } },
+              y: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { color: gridColor } }
+            }
+          }
+        });
+      }
+
+      if (tempChartRef.current) {
+        tempChartInstance.current = new ChartCtor(tempChartRef.current, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              { label: 'ซีลหน้า/บน', data: recs.map(r => r.tempFront), borderColor: '#ef4444', tension: 0.25 },
+              { label: 'ซีลหลัง/ล่าง', data: recs.map(r => r.tempBack), borderColor: '#3b82f6', tension: 0.25 },
+              { label: 'ซีลกลาง', data: recs.map(r => r.tempMid), borderColor: '#10b981', tension: 0.25 }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+              x: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { display: false } },
+              y: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { color: gridColor } }
+            }
+          }
+        });
+      }
     });
-    const speeds = recs.map(r => r.speed);
-    const gridColor = '#e2e8f0';
-    const textColor = '#334155';
-    Chart.defaults.font.family = "'Roboto', 'Noto Sans Thai', 'IBM Plex Sans Thai', sans-serif";
-
-    if (speedChartInstance.current) speedChartInstance.current.destroy();
-    if (tempChartInstance.current) tempChartInstance.current.destroy();
-
-    if (speedChartRef.current) {
-      speedChartInstance.current = new Chart(speedChartRef.current, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [{
-            label: 'Speed (bag/min)',
-            data: speeds,
-            borderColor: '#2563eb',
-            backgroundColor: 'rgba(37, 99, 235, 0.12)',
-            tension: 0.35,
-            fill: true,
-            pointRadius: 4
-          }]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            x: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { display: false } },
-            y: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { color: gridColor } }
-          }
-        }
-      });
-    }
-
-    if (tempChartRef.current) {
-      tempChartInstance.current = new Chart(tempChartRef.current, {
-        type: 'line',
-        data: {
-          labels,
-          datasets: [
-            { label: 'ซีลหน้า/บน', data: recs.map(r => r.tempFront), borderColor: '#ef4444', tension: 0.25 },
-            { label: 'ซีลหลัง/ล่าง', data: recs.map(r => r.tempBack), borderColor: '#3b82f6', tension: 0.25 },
-            { label: 'ซีลกลาง', data: recs.map(r => r.tempMid), borderColor: '#10b981', tension: 0.25 }
-          ]
-        },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          scales: {
-            x: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { display: false } },
-            y: { ticks: { color: textColor, font: { weight: 'bold' } }, grid: { color: gridColor } }
-          }
-        }
-      });
-    }
 
     return () => {
+      cancelled = true;
       if (speedChartInstance.current) speedChartInstance.current.destroy();
       if (tempChartInstance.current) tempChartInstance.current.destroy();
     };
@@ -3348,15 +3390,15 @@ export default function App() {
       />
       <div
         aria-hidden="true"
-        className="fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-pink-300/25 blur-3xl animate-glass-orb"
+        className="hidden md:block fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-pink-300/25 blur-3xl animate-glass-orb"
       />
       <div
         aria-hidden="true"
-        className="fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-purple-300/22 blur-3xl animate-glass-orb-alt"
+        className="hidden md:block fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-purple-300/22 blur-3xl animate-glass-orb-alt"
       />
       <div
         aria-hidden="true"
-        className="fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-sky-300/22 blur-3xl animate-glass-orb"
+        className="hidden md:block fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-sky-300/22 blur-3xl animate-glass-orb"
       />
 
       <div className="max-w-7xl mx-auto min-h-screen flex flex-col pb-24 md:pb-10 relative z-10">
@@ -3376,37 +3418,17 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <motion.h1
-                    initial={{ opacity: 0, y: -8, letterSpacing: '0.08em' }}
-                    animate={{ opacity: 1, y: 0, letterSpacing: '-0.02em' }}
-                    transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                    className="text-base md:text-lg font-extrabold font-display leading-tight truncate flex items-center gap-1.5 text-slate-900"
-                  >
-                    <span className="inline-flex items-center text-slate-900">
-                      {'SMART PACKING'.split('').map((char, idx) => (
-                        <motion.span
-                          key={idx}
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ duration: 0.35, delay: idx * 0.03, ease: 'easeOut' }}
-                          className="inline-block"
-                        >
-                          {char === ' ' ? '\u00A0' : char}
-                        </motion.span>
-                      ))}
-                    </span>
-                    <motion.span
-                      initial={{ opacity: 0, scale: 0.75 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ duration: 0.45, delay: 0.42, ease: [0.16, 1, 0.3, 1] }}
+                  <h1 className="text-base md:text-lg font-extrabold font-display leading-tight truncate flex items-center gap-1.5 text-slate-900">
+                    <span className="text-slate-900 tracking-tight">SMART PACKING</span>
+                    <span
                       className="font-black bg-clip-text text-transparent animate-text-flow inline-block"
                       style={{
                         backgroundImage: 'linear-gradient(90deg, #3498db 0%, #8e44ad 50%, #3498db 100%)'
                       }}
                     >
                       PRO
-                    </motion.span>
-                  </motion.h1>
+                    </span>
+                  </h1>
                 </div>
                 <p className="text-[11px] md:text-xs font-semibold text-slate-500 leading-tight mt-0.5 truncate">
                   ระบบควบคุม OEE และคุณภาพเครื่องบรรจุ 1Kg
@@ -3563,7 +3585,7 @@ export default function App() {
                       }`}
                     >
                       <ClipboardEdit className="w-4 h-4 shrink-0" />
-                      <span className="truncate">บันทึกข้อมูล</span>
+                      <span className="truncate">หน้ากรอกข้อมูล</span>
                     </button>
                     <button
                       type="button"
@@ -4618,7 +4640,7 @@ export default function App() {
                   }`}
                 >
                   <ClipboardEdit className="w-4 h-4 shrink-0" />
-                  <span className="truncate">บันทึกข้อมูล</span>
+                  <span className="truncate">หน้ากรอกข้อมูล</span>
                 </button>
                 <button
                   type="button"
@@ -5427,7 +5449,7 @@ export default function App() {
                   }`}
                 >
                   <ClipboardEdit className="w-4 h-4 shrink-0" />
-                  <span className="truncate">บันทึกข้อมูล</span>
+                  <span className="truncate">หน้ากรอกข้อมูล</span>
                 </button>
                 <button
                   type="button"
@@ -6421,7 +6443,7 @@ export default function App() {
                   ดูโค้ด Google Apps Script (TPM_Quarterly_Archive.gs)
                 </summary>
                 <pre className="mt-2 text-[11px] font-mono overflow-x-auto max-h-56 leading-relaxed text-emerald-300 whitespace-pre">
-                  {TPM_QUARTERLY_APPS_SCRIPT}
+                  {sealAppsScriptCode || 'กำลังโหลดโค้ด Google Apps Script...'}
                 </pre>
               </details>
             </motion.div>

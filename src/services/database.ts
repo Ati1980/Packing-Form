@@ -1937,8 +1937,9 @@ export const DatabaseService = {
       }, delayMs);
     };
 
-    // On boot: catch up any un-backed-up records from prior days (< today 00:00) once per day
-    (async () => {
+    // On boot: catch up any un-backed-up records from prior days (< today 00:00) after first paint settles
+    const bootTimer = setTimeout(async () => {
+      if (stopped) return;
       try {
         const res = await this.backupPendingToSheets({ onlyIfNewDay: true, includeToday: false });
         if (!res.skipped && res.backedUpCount > 0 && onComplete) {
@@ -1948,10 +1949,11 @@ export const DatabaseService = {
         console.warn('Startup daily backup check warning:', err);
       }
       scheduleNextMidnight();
-    })();
+    }, 3500);
 
     return () => {
       stopped = true;
+      clearTimeout(bootTimer);
       if (timer) clearTimeout(timer);
     };
   },
