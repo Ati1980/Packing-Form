@@ -1538,6 +1538,7 @@ export default function App() {
                 setOeeSubTab={setOeeSubTab}
                 records={records}
                 setRecords={setRecords}
+                dailyEvents={dailyEvents}
                 selectedMachine={selectedMachine}
                 setSelectedMachine={setSelectedMachine}
                 shift={shift}

@@ -767,7 +767,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
               className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 text-xs font-black flex items-center gap-1.5 transition shadow-xs disabled:opacity-60"
             >
               <RotateCw className={`w-3.5 h-3.5 ${isSyncingFirebase ? 'animate-spin' : ''}`} />
-              <span>{isSyncingFirebase ? 'กำลังซิงค์...' : 'ดึงข้อมูลจาก Firebase'}</span>
+              <span>{isSyncingFirebase ? 'กำลังซิงค์...' : 'Refresh'}</span>
             </button>
             <button
               type="button"

@@ -348,6 +348,7 @@ const mapFirestoreOeeDoc = (docSnap: any): InspectionRecord => {
     rejectKg: Number(d.rejectKg || 0),
     breakdownMin: Number(d.breakdownMin || 0),
     notes: d.notes || '',
+    linkedEventIds: Array.isArray(d.linkedEventIds) ? d.linkedEventIds.map(String) : undefined,
     backedUpToSheet: Boolean(d.backedUpToSheet),
     backedUpAt: d.backedUpAt ?? null
   };
@@ -852,7 +853,10 @@ export const DatabaseService = {
         goodKg: Number(savedRec.goodKg || 0),
         rejectKg: Number(savedRec.rejectKg || 0),
         breakdownMin: Number(savedRec.breakdownMin || 0),
-        notes: savedRec.notes || '',
+        notes: String(savedRec.notes || '').slice(0, 2000),
+        linkedEventIds: Array.isArray(savedRec.linkedEventIds)
+          ? savedRec.linkedEventIds.slice(0, 50).map((id) => String(id).slice(0, 64))
+          : [],
         createdAt: new Date().toISOString(),
         backedUpToSheet: false,
         backedUpAt: null

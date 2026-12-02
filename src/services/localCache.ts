@@ -9,6 +9,7 @@ export const SEAL_QUARTERLY_ACTIVE_KEY = 'am_seal_quarterly_active';
 export const SEAL_AUTO_ENSURED_KEY = 'am_seal_auto_ensured_quarter';
 export const FILM_CACHE_KEY = 'am_film_roll_records';
 export const EVENT_CACHE_KEY = 'am_daily_event_records';
+export const CONSUMED_OEE_EVENTS_KEY = 'am_consumed_oee_event_ids';
 
 export type SealQuarter = 'Jan-Mar' | 'Apr-Jun' | 'Jul-Sep' | 'Oct-Dec';
 export const SEAL_QUARTERS: SealQuarter[] = ['Jan-Mar', 'Apr-Jun', 'Jul-Sep', 'Oct-Dec'];
@@ -184,6 +185,29 @@ export const LocalCache = {
         console.warn('Daily event cache save error:', e);
       }
     }
+  },
+
+  getConsumedOeeEventIds(): string[] {
+    try {
+      const data = localStorage.getItem(CONSUMED_OEE_EVENTS_KEY);
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed.map(String) : [];
+    } catch {
+      return [];
+    }
+  },
+
+  addConsumedOeeEventIds(ids: string[]): string[] {
+    const clean = ids.map(String).filter(Boolean);
+    if (clean.length === 0) return this.getConsumedOeeEventIds();
+    const existing = this.getConsumedOeeEventIds();
+    const merged = Array.from(new Set([...existing, ...clean])).slice(-1000);
+    try {
+      localStorage.setItem(CONSUMED_OEE_EVENTS_KEY, JSON.stringify(merged));
+    } catch (e) {
+      console.warn('Consumed OEE events cache save error:', e);
+    }
+    return merged;
   },
 
   isSheetCacheFresh(maxAgeMs = CACHE_EXPIRY_MS): boolean {

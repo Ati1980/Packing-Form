@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {
   Activity,
   Box,
@@ -16,7 +16,7 @@ import {
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
-import { InspectionRecord } from '../types';
+import { DailyEventRecord, InspectionRecord } from '../types';
 import {
   MACHINES,
   INSPECTORS,
@@ -35,11 +35,56 @@ const OeeReportPanel = lazy(() =>
   import('./DashboardTabs').then((m) => ({ default: m.OeeReportPanel }))
 );
 
+const toYMD = (val?: string): string => {
+  if (!val) return '';
+  const s = String(val).trim();
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) {
+    let y = parseInt(iso[1], 10);
+    if (y > 2400) y -= 543;
+    return `${y}-${iso[2]}-${iso[3]}`;
+  }
+  const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (dmy) {
+    let y = parseInt(dmy[3], 10);
+    if (y > 2400) y -= 543;
+    return `${y}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  const d = new Date(s);
+  if (!isNaN(d.getTime())) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  return '';
+};
+
+const extractPacking1KgMachineNo = (machineName?: string): number | null => {
+  if (!machineName) return null;
+  const m = String(machineName).match(/เครื่องบรรจุ\s*1\s*kg\s*(?:no\.?\s*)?(\d+)/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) ? n : null;
+};
+
+const formatDailyEventsForOeeNotes = (events: DailyEventRecord[]): string => {
+  if (events.length === 0) return '';
+  return events
+    .map((ev) => {
+      const timeSpan = `${ev.startTime || '--:--'}-${ev.endTime || '--:--'}`;
+      const dur = Number(ev.durationMin || 0);
+      const detail = String(ev.detail || '').trim();
+      const solution = String(ev.solution || '').trim();
+      const header = `[${timeSpan} (${dur} น.) ${ev.machine}] เหตุการณ์/สาเหตุ: ${detail}`;
+      return solution ? `${header} | การแก้ไข: ${solution}` : header;
+    })
+    .join('\n');
+};
+
 export interface OeeViewProps {
   oeeSubTab: 'form' | 'history' | 'dashboard';
   setOeeSubTab: React.Dispatch<React.SetStateAction<'form' | 'history' | 'dashboard'>>;
   records: InspectionRecord[];
   setRecords: React.Dispatch<React.SetStateAction<InspectionRecord[]>>;
+  dailyEvents?: DailyEventRecord[];
   selectedMachine: number;
   setSelectedMachine: React.Dispatch<React.SetStateAction<number>>;
   shift: string;
@@ -74,6 +119,7 @@ const OeeView: React.FC<OeeViewProps> = ({
   setOeeSubTab,
   records,
   setRecords,
+  dailyEvents = [],
   selectedMachine,
   setSelectedMachine,
   shift,
@@ -104,6 +150,14 @@ const OeeView: React.FC<OeeViewProps> = ({
 }) => {
   const [speed, setSpeed] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [localConsumedEventIds, setLocalConsumedEventIds] = useState<string[]>(() =>
+    LocalCache.getConsumedOeeEventIds()
+  );
+  const userEditedNotesRef = useRef<boolean>(false);
+  const lastAutoNotesRef = useRef<string>('');
+  const displayedEventIdsRef = useRef<string[]>([]);
+  const lastContextKeyRef = useRef<string>(`${reportDate}|${shift}|${selectedMachine}`);
+
   const [targetKg, setTargetKg] = useState<string>('');
   const [actualKg, setActualKg] = useState<string>('');
   const [goodKg, setGoodKg] = useState<string>('');
@@ -124,6 +178,108 @@ const OeeView: React.FC<OeeViewProps> = ({
   const [oeeFilterOperator, setOeeFilterOperator] = useState<string>('all');
   const [oeeVisibleCount, setOeeVisibleCount] = useState<number>(24);
 
+  const consumedEventIdSet = useMemo(() => {
+    const set = new Set<string>(localConsumedEventIds.map(String));
+    for (let i = 0; i < records.length; i++) {
+      const r: any = records[i];
+      if (Array.isArray(r?.linkedEventIds)) {
+        for (const id of r.linkedEventIds) {
+          if (id) set.add(String(id));
+        }
+      }
+    }
+    return set;
+  }, [localConsumedEventIds, records]);
+
+  const matchingUnconsumedEvents = useMemo(() => {
+    const targetDateYmd = toYMD(reportDate);
+    const targetShift = String(shift || 'A').trim();
+    if (!targetDateYmd || dailyEvents.length === 0) return [];
+
+    const sameShiftSavedNotes = records
+      .filter((r: any) => {
+        const isOee = r.recordType === 'oee' || r.targetKg !== undefined || r.actualKg !== undefined;
+        if (!isOee) return false;
+        const rDate = toYMD(r.reportDate || r.datetime);
+        const rShift = String(r.shift || 'A').trim();
+        return rDate === targetDateYmd && rShift === targetShift && String(r.notes || '').trim() !== '';
+      })
+      .map((r) => String(r.notes || ''));
+
+    return [...dailyEvents]
+      .filter((ev) => {
+        if (!ev) return false;
+        const evId = String(ev.id || '');
+        const evDocId = String(ev._docId || '');
+        if ((evId && consumedEventIdSet.has(evId)) || (evDocId && consumedEventIdSet.has(evDocId))) {
+          return false;
+        }
+        const evDate = toYMD(ev.eventDate || ev.datetime);
+        if (evDate !== targetDateYmd) return false;
+        if (String(ev.shift || 'A').trim() !== targetShift) return false;
+
+        const evMachineNo = extractPacking1KgMachineNo(ev.machine);
+        if (evMachineNo !== null && evMachineNo !== selectedMachine) return false;
+
+        const detailTrim = String(ev.detail || '').trim();
+        const timeSpan = `${ev.startTime || '--:--'}-${ev.endTime || '--:--'}`;
+        if (
+          detailTrim.length >= 4 &&
+          sameShiftSavedNotes.some((n) => n.includes(detailTrim) && n.includes(timeSpan))
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
+  }, [dailyEvents, consumedEventIdSet, records, reportDate, shift, selectedMachine]);
+
+  const autoEventsNotesText = useMemo(
+    () => formatDailyEventsForOeeNotes(matchingUnconsumedEvents),
+    [matchingUnconsumedEvents]
+  );
+
+  const matchingEventIdsKey = useMemo(
+    () => matchingUnconsumedEvents.map((e) => String(e.id || e._docId || '')).join('|'),
+    [matchingUnconsumedEvents]
+  );
+
+  useEffect(() => {
+    const contextKey = `${reportDate}|${shift}|${selectedMachine}`;
+    const contextChanged = contextKey !== lastContextKeyRef.current;
+    if (contextChanged) {
+      lastContextKeyRef.current = contextKey;
+      if (notes.trim() === '' || notes === lastAutoNotesRef.current) {
+        userEditedNotesRef.current = false;
+      }
+    }
+
+    if (!userEditedNotesRef.current || notes === lastAutoNotesRef.current) {
+      setNotes(autoEventsNotesText);
+      lastAutoNotesRef.current = autoEventsNotesText;
+      displayedEventIdsRef.current = matchingUnconsumedEvents
+        .flatMap((e) => [String(e.id || ''), String(e._docId || '')])
+        .filter(Boolean);
+      userEditedNotesRef.current = false;
+    }
+  }, [reportDate, shift, selectedMachine, autoEventsNotesText, matchingEventIdsKey]);
+
+  const autoEventsBdMin = useMemo(
+    () =>
+      matchingUnconsumedEvents.reduce((sum, ev) => {
+        const dur = Number(ev.durationMin);
+        return sum + (Number.isFinite(dur) && dur > 0 ? dur : 0);
+      }, 0),
+    [matchingUnconsumedEvents]
+  );
+
+  const userEditedAvailabilityRef = useRef<boolean>(false);
+  const lastAvailContextKeyRef = useRef<string>(`${reportDate}|${shift}|${selectedMachine}`);
+  const breakdownMinRef = useRef<string>(breakdownMin);
+  breakdownMinRef.current = breakdownMin;
+  const planTimeRef = useRef<string>(planTime);
+  planTimeRef.current = planTime;
+
   useEffect(() => {
     if (!userModifiedTarget) {
       const rt = parseFormattedNumber(runTime) || 0;
@@ -133,22 +289,75 @@ const OeeView: React.FC<OeeViewProps> = ({
   }, [runTime, speedSet, userModifiedTarget]);
 
   useEffect(() => {
-    const pt = shiftType === '12h' ? '720' : '480';
-    setPlanTime(pt);
+    const ptStr = shiftType === '12h' ? '720' : '480';
+    setPlanTime(ptStr);
+    const ptNumVal = Number(ptStr);
+    const bdVal = userEditedAvailabilityRef.current
+      ? (parseFormattedNumber(breakdownMinRef.current) || 0)
+      : autoEventsBdMin;
+    if (!userEditedAvailabilityRef.current) {
+      setBreakdownMin(formatNumValue(bdVal, 2));
+    }
+    setRunTime(formatNumValue(Math.max(0, ptNumVal - bdVal), 2));
   }, [shiftType]);
 
   useEffect(() => {
-    const pt = parseFormattedNumber(planTime) || 0;
-    const bd = parseFormattedNumber(breakdownMin) || 0;
-    const rt = Math.max(0, pt - bd);
-    setRunTime(formatNumValue(rt, 2));
-  }, [planTime, breakdownMin]);
+    const contextKey = `${reportDate}|${shift}|${selectedMachine}`;
+    if (contextKey !== lastAvailContextKeyRef.current) {
+      lastAvailContextKeyRef.current = contextKey;
+      userEditedAvailabilityRef.current = false;
+    }
+
+    if (!userEditedAvailabilityRef.current) {
+      const ptVal = parseFormattedNumber(planTimeRef.current) || (shiftType === '12h' ? 720 : 480);
+      setBreakdownMin(formatNumValue(autoEventsBdMin, 2));
+      setRunTime(formatNumValue(Math.max(0, ptVal - autoEventsBdMin), 2));
+    }
+  }, [reportDate, shift, selectedMachine, autoEventsBdMin, matchingEventIdsKey]);
 
   useEffect(() => {
     const spec = customSpeedSpecs[selectedMachine] || { std: 34.67, set: 45.00 };
     setSpeedStd(String(spec.std));
     setSpeedSet(String(spec.set));
   }, [selectedMachine, customSpeedSpecs]);
+
+  const handlePlanTimeChange = (raw: string) => {
+    const formatted = formatNumberInput(raw);
+    setPlanTime(formatted);
+    const pt = formatted.trim() === '' ? 0 : (parseFormattedNumber(formatted) || 0);
+    const bd = breakdownMin.trim() === '' ? 0 : (parseFormattedNumber(breakdownMin) || 0);
+    setRunTime(formatNumValue(Math.max(0, pt - bd), 2));
+  };
+
+  const handleRunTimeChange = (raw: string) => {
+    const formatted = formatNumberInput(raw);
+    userEditedAvailabilityRef.current = true;
+    setRunTime(formatted);
+    const pt = parseFormattedNumber(planTime) || 0;
+    if (formatted.trim() === '') {
+      setBreakdownMin(formatNumValue(pt, 2));
+      return;
+    }
+    const rt = parseFormattedNumber(formatted);
+    if (!isNaN(rt)) {
+      setBreakdownMin(formatNumValue(Math.max(0, pt - rt), 2));
+    }
+  };
+
+  const handleBreakdownMinChange = (raw: string) => {
+    const formatted = formatNumberInput(raw);
+    userEditedAvailabilityRef.current = true;
+    setBreakdownMin(formatted);
+    const pt = parseFormattedNumber(planTime) || 0;
+    if (formatted.trim() === '') {
+      setRunTime(formatNumValue(pt, 2));
+      return;
+    }
+    const bd = parseFormattedNumber(formatted);
+    if (!isNaN(bd)) {
+      setRunTime(formatNumValue(Math.max(0, pt - bd), 2));
+    }
+  };
 
   const handleActualKgChange = (raw: string) => {
     const formatted = formatNumberInput(raw);
@@ -232,6 +441,17 @@ const OeeView: React.FC<OeeViewProps> = ({
       return;
     }
     const m = MACHINES.find((item) => item.id === selectedMachine)!;
+    const usedEventIds =
+      notes.trim().length > 0
+        ? Array.from(
+            new Set(
+              [
+                ...displayedEventIdsRef.current,
+                ...matchingUnconsumedEvents.flatMap((ev) => [String(ev.id || ''), String(ev._docId || '')]),
+              ].filter(Boolean)
+            )
+          )
+        : [];
 
     const newRec: InspectionRecord = {
       id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
@@ -277,11 +497,16 @@ const OeeView: React.FC<OeeViewProps> = ({
       rejectKg: !isNaN(rejectVal) ? rejectVal : 0,
       breakdownMin: parseFormattedNumber(breakdownMin) || 0,
       notes,
+      linkedEventIds: usedEventIds,
     };
 
     const updated = [newRec, ...records];
     setRecords(updated);
     LocalCache.setLocalRecords(updated);
+    if (usedEventIds.length > 0) {
+      const nextConsumed = LocalCache.addConsumedOeeEventIds(usedEventIds);
+      setLocalConsumedEventIds(nextConsumed);
+    }
 
     onSavedSuccess(
       `บันทึกข้อมูล OEE ของ ${m.name} ลง Firebase (Real-time) เรียบร้อยแล้ว และกำลังส่งเข้า Google Sheet อัตโนมัติใน ~5–10 วินาที`
@@ -293,7 +518,12 @@ const OeeView: React.FC<OeeViewProps> = ({
     setRejectKg('0');
     outputAnchorRef.current = 'actual';
     setUserModifiedTarget(false);
+    userEditedAvailabilityRef.current = false;
     setBreakdownMin('0');
+    setRunTime(shiftType === '12h' ? '720' : '480');
+    userEditedNotesRef.current = false;
+    lastAutoNotesRef.current = '';
+    displayedEventIdsRef.current = [];
     setNotes('');
 
     try {
@@ -626,7 +856,7 @@ const OeeView: React.FC<OeeViewProps> = ({
                             type="text"
                             inputMode="decimal"
                             value={planTime}
-                            onChange={(e) => setPlanTime(formatNumberInput(e.target.value))}
+                            onChange={(e) => handlePlanTimeChange(e.target.value)}
                             placeholder="480"
                             required
                             className="w-full text-sm font-mono tabular-nums font-black text-slate-900 bg-white border border-slate-200 rounded-xl py-2.5 pl-3 pr-11 focus:outline-none focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500 transition-all"
@@ -638,9 +868,12 @@ const OeeView: React.FC<OeeViewProps> = ({
                       </div>
 
                       <div className="bg-slate-50/90 border border-slate-200/90 rounded-2xl p-3 shadow-2xs">
-                        <label className="text-[11px] font-bold text-slate-600 block mb-1.5 flex items-center gap-1.5">
+                        <label className="text-[11px] font-bold text-slate-600 block mb-1.5 flex items-center justify-between gap-1.5">
                           <span>
                             ⏳ Run Time <span className="text-rose-500">*</span>
+                          </span>
+                          <span className="text-[10px] font-semibold text-emerald-700/80">
+                            = Plan - BD
                           </span>
                         </label>
                         <div className="relative">
@@ -648,7 +881,14 @@ const OeeView: React.FC<OeeViewProps> = ({
                             type="text"
                             inputMode="decimal"
                             value={runTime}
-                            onChange={(e) => setRunTime(formatNumberInput(e.target.value))}
+                            onChange={(e) => handleRunTimeChange(e.target.value)}
+                            onBlur={() => {
+                              if (runTime.trim() === '') {
+                                const pt = parseFormattedNumber(planTime) || 0;
+                                const bd = breakdownMin.trim() === '' ? 0 : (parseFormattedNumber(breakdownMin) || 0);
+                                setRunTime(formatNumValue(Math.max(0, pt - bd), 2));
+                              }
+                            }}
                             placeholder="480"
                             required
                             className="w-full text-sm font-mono tabular-nums font-black text-emerald-700 bg-white border border-slate-200 rounded-xl py-2.5 pl-3 pr-11 focus:outline-none focus:ring-2 focus:ring-emerald-500/35 focus:border-emerald-500 transition-all"
@@ -660,9 +900,12 @@ const OeeView: React.FC<OeeViewProps> = ({
                       </div>
 
                       <div className="bg-amber-50/75 border border-amber-200/90 rounded-2xl p-3 shadow-2xs">
-                        <label className="text-[11px] font-bold text-amber-900 block mb-1.5 flex items-center gap-1.5">
+                        <label className="text-[11px] font-bold text-amber-900 block mb-1.5 flex items-center justify-between gap-1.5">
                           <span>
                             🔧 BD (Min) <span className="text-rose-500">*</span>
+                          </span>
+                          <span className="text-[10px] font-semibold text-amber-700">
+                            {autoEventsBdMin > 0 ? `จากเหตุการณ์ ${autoEventsBdMin} น.` : '= Plan - Run'}
                           </span>
                         </label>
                         <div className="relative">
@@ -670,9 +913,13 @@ const OeeView: React.FC<OeeViewProps> = ({
                             type="text"
                             inputMode="decimal"
                             value={breakdownMin}
-                            onChange={(e) => setBreakdownMin(formatNumberInput(e.target.value))}
+                            onChange={(e) => handleBreakdownMinChange(e.target.value)}
                             onBlur={() => {
-                              if (breakdownMin.trim() === '') setBreakdownMin('0');
+                              if (breakdownMin.trim() === '') {
+                                setBreakdownMin('0');
+                                const pt = parseFormattedNumber(planTime) || 0;
+                                setRunTime(formatNumValue(pt, 2));
+                              }
                             }}
                             placeholder="0"
                             required
@@ -926,11 +1173,37 @@ const OeeView: React.FC<OeeViewProps> = ({
             </div>
 
             <div>
-              <label className="text-xs font-black text-slate-700 block mb-1.5">📝 หมายเหตุการผลิต / ปัญหาที่พบ</label>
+              <label className="text-xs font-black text-slate-700 flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <span>📝 หมายเหตุการผลิต / ปัญหาที่พบ</span>
+                {matchingUnconsumedEvents.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                    <span>พบเหตุการณ์ในกะ {shift} ({matchingUnconsumedEvents.length} รายการ)</span>
+                    {userEditedNotesRef.current && autoEventsNotesText && !notes.includes(autoEventsNotesText) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const merged = notes.trim() ? `${notes.trim()}\n${autoEventsNotesText}` : autoEventsNotesText;
+                          setNotes(merged);
+                          displayedEventIdsRef.current = matchingUnconsumedEvents
+                            .flatMap((ev) => [String(ev.id || ''), String(ev._docId || '')])
+                            .filter(Boolean);
+                        }}
+                        className="ml-1 px-1.5 py-0.5 rounded bg-amber-600 text-white text-[10px] font-black hover:bg-amber-700 transition"
+                      >
+                        + ดึงเหตุการณ์
+                      </button>
+                    )}
+                  </span>
+                )}
+              </label>
               <textarea
-                rows={3}
+                rows={Math.min(7, Math.max(3, notes ? notes.split('\n').length + 1 : 3))}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNotes(val);
+                  userEditedNotesRef.current = val !== lastAutoNotesRef.current;
+                }}
                 placeholder="ระบุสาเหตุการหยุดทำงานหรือหมายเหตุ OEE..."
                 className={`w-full border rounded-xl p-3 text-xs font-semibold ${inputBg}`}
               ></textarea>

@@ -48,6 +48,7 @@ export interface InspectionRecord {
   rejectKg: number | null;
   breakdownMin?: number | null;
   notes: string;
+  linkedEventIds?: string[];
   backedUpToSheet?: boolean;
   backedUpAt?: string | null;
   _docId?: string;

@@ -20,7 +20,8 @@
         "goodKg": { "type": "number" },
         "rejectKg": { "type": "number" },
         "breakdownMin": { "type": "number" },
-        "notes": { "type": "string", "maxLength": 500 },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "linkedEventIds": { "type": "array", "description": "IDs of daily events included in this OEE record" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "backedUpToSheet": { "type": "boolean" },
         "backedUpAt": { "type": "string", "maxLength": 64 }
