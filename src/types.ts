@@ -54,3 +54,21 @@ export interface InspectionRecord {
   _fromSheet?: boolean;
   _pendingFirestore?: boolean;
 }
+
+export interface DailyEventRecord {
+  id: string;
+  machine: string;
+  eventDate: string;
+  datetime: string;
+  shift: string;
+  shiftType: '8h' | '12h' | string;
+  operator: string;
+  startTime: string;
+  endTime: string;
+  durationMin: number;
+  detail: string;
+  solution?: string;
+  createdAt?: string;
+  _docId?: string;
+  _pendingFirestore?: boolean;
+}

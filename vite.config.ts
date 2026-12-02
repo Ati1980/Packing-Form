@@ -9,7 +9,7 @@ export default defineConfig(() => {
     plugins: [react(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(import.meta.dirname, '.'),
       },
     },
     build: {
@@ -18,9 +18,10 @@ export default defineConfig(() => {
           manualChunks(id: string) {
             if (!id.includes('node_modules')) return;
             if (id.includes('/firebase/') || id.includes('/@firebase/')) return 'vendor-firebase';
-            if (id.includes('/motion/') || id.includes('/framer-motion/')) return 'vendor-motion';
             if (id.includes('/lucide-react/')) return 'vendor-icons';
-            if (id.includes('/react-dom/') || id.includes('/react/')) return 'vendor-react';
+            if (id.includes('/chart.js/')) return 'vendor-chart';
+            if (id.includes('/xlsx-js-style/')) return 'vendor-xlsx';
+            if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) return 'vendor-react';
           },
         },
       },

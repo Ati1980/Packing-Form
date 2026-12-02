@@ -123,6 +123,27 @@ service cloud.firestore {
              isOptString(data.get('backedUpAt', null), 64);
     }
 
+    function isValidDailyEventRecord(data) {
+      return data.keys().hasAll(['id', 'machine', 'eventDate', 'datetime', 'operator', 'startTime', 'endTime', 'durationMin', 'detail']) &&
+             data.keys().hasOnly([
+               'id', 'machine', 'eventDate', 'datetime', 'shift', 'shiftType',
+               'operator', 'startTime', 'endTime', 'durationMin', 'detail', 'solution', 'createdAt'
+             ]) &&
+             data.id is string && data.id.size() <= 64 &&
+             data.machine is string && data.machine.size() <= 100 &&
+             data.eventDate is string && data.eventDate.size() <= 32 &&
+             data.datetime is string && data.datetime.size() <= 64 &&
+             data.operator is string && data.operator.size() <= 100 &&
+             data.startTime is string && data.startTime.size() <= 16 &&
+             data.endTime is string && data.endTime.size() <= 16 &&
+             data.durationMin is number && data.durationMin >= 0 && data.durationMin <= 1440 &&
+             data.detail is string && data.detail.size() <= 1000 &&
+             isOptString(data.get('solution', null), 1000) &&
+             isOptString(data.get('shift', null), 10) &&
+             isOptString(data.get('shiftType', null), 10) &&
+             isOptString(data.get('createdAt', null), 64);
+    }
+
     function isValidSystemBackupState(data) {
       return data.keys().hasAll(['lastBackupDate', 'lastBackupAt']) &&
              data.keys().hasOnly(['lastBackupDate', 'lastBackupAt', 'backedUpCount', 'status']) &&
@@ -164,6 +185,12 @@ service cloud.firestore {
       allow update: if isValidId(recordId) &&
                        isValidFilmRollRecord(incoming()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['backedUpToSheet', 'backedUpAt']);
+      allow delete: if true;
+    }
+
+    match /daily_event_records/{recordId} {
+      allow read: if true;
+      allow create: if isValidId(recordId) && isValidDailyEventRecord(incoming());
       allow delete: if true;
     }
 

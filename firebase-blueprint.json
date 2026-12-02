@@ -89,6 +89,27 @@
       },
       "required": ["id", "machine", "datetime", "operator", "supplier"]
     },
+    "DailyEventRecord": {
+      "title": "Daily Event & Downtime Record",
+      "description": "Daily machine downtime and operational event log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "machine": { "type": "string", "maxLength": 100 },
+        "eventDate": { "type": "string", "maxLength": 32 },
+        "datetime": { "type": "string", "maxLength": 64 },
+        "shift": { "type": "string", "maxLength": 10 },
+        "shiftType": { "type": "string", "maxLength": 10 },
+        "operator": { "type": "string", "maxLength": 100 },
+        "startTime": { "type": "string", "maxLength": 16 },
+        "endTime": { "type": "string", "maxLength": 16 },
+        "durationMin": { "type": "number" },
+        "detail": { "type": "string", "maxLength": 1000 },
+        "solution": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "machine", "eventDate", "datetime", "operator", "startTime", "endTime", "durationMin", "detail"]
+    },
     "SystemBackupState": {
       "title": "System Daily Backup State",
       "description": "Tracks once-daily midnight backup execution to Google Sheets",
@@ -114,6 +135,10 @@
     "/film_roll_records/{recordId}": {
       "schema": "FilmRollRecord",
       "description": "Collection of Film Roll inspection records"
+    },
+    "/daily_event_records/{recordId}": {
+      "schema": "DailyEventRecord",
+      "description": "Collection of daily machine downtime and event logs"
     },
     "/system_state/{stateId}": {
       "schema": "SystemBackupState",

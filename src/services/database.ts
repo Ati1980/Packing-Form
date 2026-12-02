@@ -15,7 +15,35 @@ import {
   Unsubscribe
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { InspectionRecord } from '../types';
+import { InspectionRecord, DailyEventRecord } from '../types';
+import {
+  CACHE_KEY,
+  CACHE_TIME_KEY,
+  CACHE_EXPIRY_MS,
+  SEAL_CACHE_KEY,
+  SEAL_QUARTERLY_ACTIVE_KEY,
+  SEAL_AUTO_ENSURED_KEY,
+  FILM_CACHE_KEY,
+  EVENT_CACHE_KEY,
+  SealQuarter,
+  SEAL_QUARTERS,
+  getSealQuarterFromMonth,
+  getSealQuarterSheetName,
+  getSealQuarterInfoForDate,
+  extractGoogleDriveFileId,
+  normalizeDriveImageUrl,
+  LocalCache,
+} from './localCache';
+
+export {
+  SEAL_QUARTERS,
+  getSealQuarterFromMonth,
+  getSealQuarterSheetName,
+  getSealQuarterInfoForDate,
+  extractGoogleDriveFileId,
+  normalizeDriveImageUrl,
+};
+export type { SealQuarter };
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -82,103 +110,6 @@ testFirestoreConnection();
 const GAS_API_URL = "https://script.google.com/macros/s/AKfycbz0KDvCH2vcCtxvETw9XntJ4uFi1PyWOiaQAsSqA1iL3cpfuEuhgW8NyMO2Nbfbtsebog/exec";
 const SHEET_ID = "1iSGxeBQx-LB0tNycfWo_xBQ6JLk_Dp8AGif0HkiPXBI";
 const SHEET_NAME = "OEE_logs";
-const CACHE_KEY = "am_records";
-const CACHE_TIME_KEY = "am_records_last_sync";
-const CACHE_EXPIRY_MS = 5 * 60 * 1000;
-
-const SEAL_CACHE_KEY = "am_seal_temp_records";
-const SEAL_QUARTERLY_ACTIVE_KEY = "am_seal_quarterly_active";
-const SEAL_AUTO_ENSURED_KEY = "am_seal_auto_ensured_quarter";
-const FILM_CACHE_KEY = "am_film_roll_records";
-
-export type SealQuarter = 'Jan-Mar' | 'Apr-Jun' | 'Jul-Sep' | 'Oct-Dec';
-export const SEAL_QUARTERS: SealQuarter[] = ['Jan-Mar', 'Apr-Jun', 'Jul-Sep', 'Oct-Dec'];
-
-export const getSealQuarterFromMonth = (monthIndex0: number): SealQuarter => {
-  if (monthIndex0 < 3) return 'Jan-Mar';
-  if (monthIndex0 < 6) return 'Apr-Jun';
-  if (monthIndex0 < 9) return 'Jul-Sep';
-  return 'Oct-Dec';
-};
-
-export const getSealQuarterSheetName = (year: number, quarter: SealQuarter): string =>
-  `TPM_Logs_${year}_${quarter}`;
-
-export const getSealQuarterInfoForDate = (
-  dateInput?: string | Date
-): { year: number; quarter: SealQuarter; sheetName: string } => {
-  let year: number | null = null;
-  let month0: number | null = null;
-
-  if (dateInput instanceof Date && !isNaN(dateInput.getTime())) {
-    year = dateInput.getFullYear();
-    month0 = dateInput.getMonth();
-  } else if (typeof dateInput === 'string' && dateInput.trim()) {
-    const s = dateInput.trim();
-    const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (iso) {
-      year = parseInt(iso[1], 10);
-      if (year > 2400) year -= 543;
-      month0 = Math.max(0, Math.min(11, parseInt(iso[2], 10) - 1));
-    } else {
-      const dmy = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-      if (dmy) {
-        year = parseInt(dmy[3], 10);
-        if (year > 2400) year -= 543;
-        month0 = Math.max(0, Math.min(11, parseInt(dmy[2], 10) - 1));
-      } else {
-        const parsed = new Date(s);
-        if (!isNaN(parsed.getTime())) {
-          year = parsed.getFullYear();
-          month0 = parsed.getMonth();
-        }
-      }
-    }
-  }
-
-  if (year === null || month0 === null) {
-    const now = new Date();
-    year = now.getFullYear();
-    month0 = now.getMonth();
-  }
-
-  const quarter = getSealQuarterFromMonth(month0);
-  return {
-    year,
-    quarter,
-    sheetName: getSealQuarterSheetName(year, quarter)
-  };
-};
-
-export const extractGoogleDriveFileId = (url: string): string | null => {
-  if (!url || typeof url !== 'string') return null;
-  const trimmed = url.trim();
-  const match1 = trimmed.match(/\/file\/d\/([a-zA-Z0-9_-]+)/);
-  if (match1) return match1[1];
-  const match2 = trimmed.match(/[?&]id=([a-zA-Z0-9_-]+)/);
-  if (match2) return match2[1];
-  const match3 = trimmed.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
-  if (match3) return match3[1];
-  return null;
-};
-
-export const normalizeDriveImageUrl = (rawUrl: any): string | null => {
-  if (!rawUrl || typeof rawUrl !== 'string') return null;
-  let trimmed = rawUrl.trim();
-  if (!trimmed) return null;
-  const imgFormula = trimmed.match(/^=IMAGE\(["']([^"']+)["']/i);
-  if (imgFormula) trimmed = imgFormula[1].trim();
-  if (trimmed.startsWith('data:image/')) return trimmed;
-  const fileId = extractGoogleDriveFileId(trimmed);
-  if (fileId) {
-    return `https://drive.google.com/thumbnail?id=${fileId}&sz=w1000`;
-  }
-  if (/^(\/9j\/|iVBORw0KGgo|R0lGOD|UklGR)/.test(trimmed)) {
-    const mime = trimmed.startsWith('iVBOR') ? 'image/png' : 'image/jpeg';
-    return `data:${mime};base64,${trimmed}`;
-  }
-  return trimmed;
-};
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
@@ -508,71 +439,57 @@ const mapFirestoreFilmDoc = (docSnap: any): any => {
   };
 };
 
+const mapFirestoreDailyEventDoc = (docSnap: any): DailyEventRecord => {
+  const d = docSnap.data() as any;
+  return {
+    id: String(d.id || docSnap.id),
+    _docId: docSnap.id,
+    machine: String(d.machine || 'เครื่องบรรจุ 1Kg No.1'),
+    eventDate: d.eventDate ? normalizeReportDate(d.eventDate, d.datetime) : normalizeReportDate(d.datetime),
+    datetime: String(d.datetime || new Date().toISOString()),
+    shift: String(d.shift || 'A'),
+    shiftType: String(d.shiftType || '8h'),
+    operator: String(d.operator || '-'),
+    startTime: normalizeTimeOnly(d.startTime) || '00:00',
+    endTime: normalizeTimeOnly(d.endTime) || '00:00',
+    durationMin: typeof d.durationMin === 'number' && isFinite(d.durationMin) ? d.durationMin : 0,
+    detail: String(d.detail || ''),
+    solution: typeof d.solution === 'string' ? d.solution : '',
+    createdAt: d.createdAt || d.datetime || new Date().toISOString()
+  };
+};
+
 export const DatabaseService = {
   getLocalRecords(): InspectionRecord[] {
-    try {
-      const data = localStorage.getItem(CACHE_KEY);
-      return data ? JSON.parse(data) : [];
-    } catch (e) {
-      console.error("Error reading localStorage:", e);
-      return [];
-    }
+    return LocalCache.getLocalRecords();
   },
 
   setLocalRecords(records: InspectionRecord[]) {
-    try {
-      localStorage.setItem(CACHE_KEY, JSON.stringify(records));
-      localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-    } catch {
-      try {
-        localStorage.setItem(CACHE_KEY, JSON.stringify(records.slice(0, 300)));
-        localStorage.setItem(CACHE_TIME_KEY, Date.now().toString());
-      } catch (e) {
-        console.warn("Storage quota exceeded or disabled:", e);
-      }
-    }
+    LocalCache.setLocalRecords(records);
   },
 
   getLocalSealTempRecords(): InspectionRecord[] {
-    try {
-      const data = localStorage.getItem(SEAL_CACHE_KEY);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return LocalCache.getLocalSealTempRecords();
   },
 
   setLocalSealTempRecords(records: InspectionRecord[]) {
-    try {
-      localStorage.setItem(SEAL_CACHE_KEY, JSON.stringify(records));
-    } catch {
-      try {
-        localStorage.setItem(SEAL_CACHE_KEY, JSON.stringify(records.slice(0, 300)));
-      } catch (e) {
-        console.warn("Seal temp cache save error:", e);
-      }
-    }
+    LocalCache.setLocalSealTempRecords(records);
   },
 
   getLocalFilmRollRecords(): any[] {
-    try {
-      const data = localStorage.getItem(FILM_CACHE_KEY);
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
+    return LocalCache.getLocalFilmRollRecords();
   },
 
   setLocalFilmRollRecords(records: any[]) {
-    try {
-      localStorage.setItem(FILM_CACHE_KEY, JSON.stringify(records));
-    } catch {
-      try {
-        localStorage.setItem(FILM_CACHE_KEY, JSON.stringify(records.slice(0, 300)));
-      } catch (e) {
-        console.warn("Film roll cache save error:", e);
-      }
-    }
+    LocalCache.setLocalFilmRollRecords(records);
+  },
+
+  getLocalDailyEvents(): DailyEventRecord[] {
+    return LocalCache.getLocalDailyEvents();
+  },
+
+  setLocalDailyEvents(records: DailyEventRecord[]) {
+    LocalCache.setLocalDailyEvents(records);
   },
 
   async fetchGoogleSheetViaGVizWithMeta(sheetId: string, sheetName?: string): Promise<{ ok: boolean; rows: any[]; sig: string | null }> {
@@ -1778,6 +1695,192 @@ export const DatabaseService = {
       collection(db, path),
       snap => {
         onUpdate(snap.docs.map(mapFirestoreFilmDoc));
+      },
+      err => {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+    );
+  },
+
+  mergeDailyEvents(existingList: DailyEventRecord[], fsRecords: DailyEventRecord[]): DailyEventRecord[] {
+    const fsDocIds = new Set(fsRecords.map(r => String(r._docId || r.id)));
+    const map = new Map<string, DailyEventRecord>();
+    for (let i = 0; i < existingList.length; i++) {
+      const r = existingList[i];
+      if (!r || !r.id) continue;
+      if (r._docId && !r._pendingFirestore && !fsDocIds.has(String(r._docId))) {
+        continue;
+      }
+      map.set(String(r.id), r);
+    }
+    for (let i = 0; i < fsRecords.length; i++) {
+      const r = fsRecords[i];
+      if (r && r.id) map.set(String(r.id), r);
+    }
+    const merged = Array.from(map.values()).sort(
+      (a, b) =>
+        (new Date(b.datetime || b.createdAt || 0).getTime() || 0) -
+        (new Date(a.datetime || a.createdAt || 0).getTime() || 0)
+    );
+    this.setLocalDailyEvents(merged);
+    return merged;
+  },
+
+  async fetchDailyEvents(): Promise<DailyEventRecord[]> {
+    let localData = this.getLocalDailyEvents();
+    const path = 'daily_event_records';
+
+    // Retry any pending local-only daily events to Firestore when back online
+    const pendingItems = localData.filter(r => r && r._pendingFirestore);
+    if (pendingItems.length > 0) {
+      let anySynced = false;
+      const syncedIds = new Set<string>();
+      for (const item of pendingItems) {
+        const docId = safeDocId(item._docId || item.id, 'evt');
+        const createdAt = item.createdAt || new Date().toISOString();
+        try {
+          await setDoc(doc(db, path, docId), {
+            id: docId,
+            machine: String(item.machine).slice(0, 100),
+            eventDate: String(item.eventDate).slice(0, 32),
+            datetime: String(item.datetime).slice(0, 64),
+            shift: String(item.shift || 'A').slice(0, 10),
+            shiftType: String(item.shiftType || '8h').slice(0, 10),
+            operator: String(item.operator).slice(0, 100),
+            startTime: String(item.startTime).slice(0, 16),
+            endTime: String(item.endTime).slice(0, 16),
+            durationMin: Math.max(0, Math.min(1440, Number(item.durationMin) || 0)),
+            detail: String(item.detail).slice(0, 1000),
+            solution: String(item.solution || '').slice(0, 1000),
+            createdAt
+          });
+          syncedIds.add(String(item.id));
+          anySynced = true;
+        } catch (retryErr) {
+          if (retryErr instanceof Error && retryErr.message.toLowerCase().includes('permission')) {
+            handleFirestoreError(retryErr, OperationType.CREATE, `${path}/${docId}`);
+          }
+        }
+      }
+      if (anySynced) {
+        localData = localData.map(r =>
+          syncedIds.has(String(r.id)) ? { ...r, _pendingFirestore: false } : r
+        );
+        this.setLocalDailyEvents(localData);
+      }
+    }
+
+    try {
+      const snap = await getDocs(query(collection(db, path)));
+      const fsRecords = snap.docs.map(mapFirestoreDailyEventDoc);
+      return this.mergeDailyEvents(localData, fsRecords);
+    } catch (err) {
+      if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+        handleFirestoreError(err, OperationType.GET, path);
+      }
+      console.warn('Fetch daily events warning:', err);
+      return localData;
+    }
+  },
+
+  async submitDailyEvent(
+    record: DailyEventRecord
+  ): Promise<{ success: boolean; primary: 'firebase'; synced: boolean; saved: DailyEventRecord }> {
+    const docId = safeDocId(record.id, 'evt');
+    const createdAt = new Date().toISOString();
+    const saved: DailyEventRecord = {
+      ...record,
+      id: docId,
+      _docId: docId,
+      createdAt,
+      _pendingFirestore: false
+    };
+
+    const current = this.getLocalDailyEvents();
+    current.unshift(saved);
+    this.setLocalDailyEvents(current);
+
+    const path = `daily_event_records/${docId}`;
+    let synced = true;
+    try {
+      await setDoc(doc(db, 'daily_event_records', docId), {
+        id: docId,
+        machine: String(saved.machine).slice(0, 100),
+        eventDate: String(saved.eventDate).slice(0, 32),
+        datetime: String(saved.datetime).slice(0, 64),
+        shift: String(saved.shift || 'A').slice(0, 10),
+        shiftType: String(saved.shiftType || '8h').slice(0, 10),
+        operator: String(saved.operator).slice(0, 100),
+        startTime: String(saved.startTime).slice(0, 16),
+        endTime: String(saved.endTime).slice(0, 16),
+        durationMin: Math.max(0, Math.min(1440, Number(saved.durationMin) || 0)),
+        detail: String(saved.detail).slice(0, 1000),
+        solution: String(saved.solution || '').slice(0, 1000),
+        createdAt
+      });
+    } catch (fsErr) {
+      if (fsErr instanceof Error && fsErr.message.toLowerCase().includes('permission')) {
+        handleFirestoreError(fsErr, OperationType.CREATE, path);
+      }
+      synced = false;
+      saved._pendingFirestore = true;
+      const pendingList = this.getLocalDailyEvents().map(r =>
+        r.id === docId ? { ...r, _pendingFirestore: true } : r
+      );
+      this.setLocalDailyEvents(pendingList);
+      console.warn('Saved daily event to local cache (Firebase pending):', fsErr);
+    }
+    return { success: true, primary: 'firebase', synced, saved };
+  },
+
+  async deleteDailyEvent(record: DailyEventRecord): Promise<void> {
+    const targetId = String(record._docId || record.id);
+    const remaining = this.getLocalDailyEvents().filter(
+      r => String(r.id) !== String(record.id) && String(r._docId || r.id) !== targetId
+    );
+    this.setLocalDailyEvents(remaining);
+
+    if (record._docId || !targetId.startsWith('local_')) {
+      const path = `daily_event_records/${targetId}`;
+      try {
+        await deleteDoc(doc(db, 'daily_event_records', targetId));
+      } catch (err) {
+        if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+          handleFirestoreError(err, OperationType.DELETE, path);
+        }
+        console.warn('Delete daily event warning:', err);
+      }
+    }
+  },
+
+  async deleteAllDailyEvents(recordsToDelete: DailyEventRecord[]): Promise<void> {
+    const idsToRemove = new Set(recordsToDelete.flatMap(r => [String(r.id), String(r._docId || r.id)]));
+    const remaining = this.getLocalDailyEvents().filter(
+      r => !idsToRemove.has(String(r.id)) && !idsToRemove.has(String(r._docId || r.id))
+    );
+    this.setLocalDailyEvents(remaining);
+
+    await Promise.allSettled(
+      recordsToDelete.map(async (r) => {
+        const targetId = String(r._docId || r.id);
+        const path = `daily_event_records/${targetId}`;
+        try {
+          await deleteDoc(doc(db, 'daily_event_records', targetId));
+        } catch (err) {
+          if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+            handleFirestoreError(err, OperationType.DELETE, path);
+          }
+        }
+      })
+    );
+  },
+
+  subscribeDailyEvents(onUpdate: (fsRecords: DailyEventRecord[]) => void): Unsubscribe {
+    const path = 'daily_event_records';
+    return onSnapshot(
+      collection(db, path),
+      snap => {
+        onUpdate(snap.docs.map(mapFirestoreDailyEventDoc));
       },
       err => {
         handleFirestoreError(err, OperationType.GET, path);
