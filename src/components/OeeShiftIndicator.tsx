@@ -301,34 +301,34 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
 
   return (
     <div
-      className={`rounded-2xl backdrop-blur-2xl border px-3 py-2.5 glass-sheen transition-all duration-300 space-y-2 ${cardBg}`}
+      className={`rounded-2xl backdrop-blur-2xl border px-2.5 py-2 sm:px-3 sm:py-2.5 glass-sheen transition-all duration-300 space-y-1.5 sm:space-y-2 ${cardBg}`}
     >
       {/* Compact Header Row */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <div className="w-6 h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0">
-            <AlarmClock className="w-3.5 h-3.5" />
+      <div className="flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+          <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shrink-0">
+            <AlarmClock className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           </div>
-          <h3 className="text-xs font-black text-slate-900 font-display">
+          <h3 className="text-[11px] sm:text-xs font-black text-slate-900 font-display">
             บันทึก OEE ทุกกะ
           </h3>
           <span
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-white"
+            className="inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold text-white"
             style={{ backgroundColor: scope === 'machine' ? activeMachineObj.color : '#475569' }}
           >
             {scope === 'machine' ? `No.${activeMachineObj.id}` : `ทุกเครื่อง (${MACHINES.length})`}
           </span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] sm:text-[10px] font-black">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
             ลงแล้ว {summary.recordedCount}/3
           </span>
-          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-black">
+          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[9px] sm:text-[10px] font-black">
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
             ยังไม่ลง {summary.missedOrPendingCount}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           {/* Compact 8h / 12h / All Switch */}
           <div className="p-0.5 rounded-lg bg-slate-100 border border-slate-200 flex items-center gap-0.5">
             {[
@@ -340,7 +340,7 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
                 key={opt.key}
                 type="button"
                 onClick={() => setDurationFilter(opt.key)}
-                className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition whitespace-nowrap ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold transition whitespace-nowrap ${
                   durationFilter === opt.key
                     ? 'bg-white text-slate-900 shadow-2xs'
                     : 'text-slate-600 hover:text-slate-900'
@@ -356,7 +356,7 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
             <button
               type="button"
               onClick={() => setScope('machine')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center gap-1 ${
+              className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold transition flex items-center gap-1 ${
                 scope === 'machine'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -368,7 +368,7 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
             <button
               type="button"
               onClick={() => setScope('all')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
+              className={`px-1.5 sm:px-2 py-0.5 rounded-md text-[9px] sm:text-[10px] font-bold transition ${
                 scope === 'all'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -379,14 +379,14 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
           </div>
 
           {/* Compact Date Selector */}
-          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-0.5">
+          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 sm:px-2 py-0.5">
             <CalendarDays className="w-3 h-3 text-blue-600 shrink-0" />
             <input
               type="date"
               aria-label="เลือกวันที่ตรวจสอบสถานะ OEE รายกะ"
               value={viewDate || todayYMD}
               onChange={(e) => setViewDate(e.target.value || todayYMD)}
-              className="text-[10px] font-mono font-bold text-slate-800 bg-transparent focus:outline-none"
+              className="text-[9px] sm:text-[10px] font-mono font-bold text-slate-800 bg-transparent focus:outline-none"
             />
             {!isTodaySelected && (
               <button
@@ -401,13 +401,26 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
         </div>
       </div>
 
-      {/* Compact 3 Shift Cards (A, B, C) */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
+      {/* Compact 3 Shift Cards (A, B, C) - Always 3 cols 1 row including mobile */}
+      <div className="grid grid-cols-3 gap-1 sm:gap-1.5">
         {summary.slots.map((slot) => {
           const isRecorded = slot.status === 'recorded';
           const isDue = slot.status === 'due';
           const isMissed = slot.status === 'missed';
           const isSelectedShift = shift === slot.shiftKey;
+
+          const windowLabel =
+            durationFilter === '12h'
+              ? slot.shiftKey === 'A'
+                ? '08-20 (12ช.)'
+                : '20-08 (12ช.)'
+              : durationFilter === '8h'
+              ? slot.shiftKey === 'A'
+                ? '08-16 (8ช.)'
+                : slot.shiftKey === 'B'
+                ? '16-00 (8ช.)'
+                : '00-08 (8ช.)'
+              : '8/12 ชม.';
 
           const cardTone = isRecorded
             ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
@@ -428,74 +441,70 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
                   durationFilter === '8h' || durationFilter === '12h' ? durationFilter : undefined
                 )
               }
-              className={`text-left rounded-xl border px-2.5 py-1.5 transition-all hover:shadow-sm active:scale-[0.99] flex flex-col gap-1 ${cardTone} ${
+              className={`min-w-0 text-left rounded-lg sm:rounded-xl border px-1.5 py-1.5 sm:px-2.5 sm:py-1.5 transition-all hover:shadow-sm active:scale-[0.99] flex flex-col justify-between gap-0.5 sm:gap-1 ${cardTone} ${
                 isSelectedShift ? 'ring-1 ring-blue-500/70' : ''
               }`}
             >
-              {/* Top line: Shift pill + window + status */}
-              <div className="flex items-center justify-between gap-1.5 w-full">
-                <div className="flex items-center gap-1.5 min-w-0">
+              {/* Top line: Shift pill + (desktop window) + compact status */}
+              <div className="flex items-center justify-between gap-1 w-full min-w-0">
+                <div className="flex items-center gap-1 sm:gap-1.5 min-w-0">
                   <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-black text-white bg-gradient-to-r ${slot.colorGradient} shrink-0`}
+                    className={`px-1 sm:px-1.5 py-0.5 rounded text-[9px] sm:text-[10px] font-black text-white bg-gradient-to-r ${slot.colorGradient} shrink-0 leading-none`}
                   >
                     {slot.shiftLabel}
                   </span>
-                  <span className="text-[10px] font-bold text-slate-700 truncate">
-                    {durationFilter === '12h'
-                      ? slot.shiftKey === 'A'
-                        ? '08-20 (12ช.)'
-                        : '20-08 (12ช.)'
-                      : durationFilter === '8h'
-                      ? slot.shiftKey === 'A'
-                        ? '08-16 (8ช.)'
-                        : slot.shiftKey === 'B'
-                        ? '16-00 (8ช.)'
-                        : '00-08 (8ช.)'
-                      : '8/12 ชม.'}
+                  <span className="hidden sm:inline text-[10px] font-bold text-slate-700 truncate">
+                    {windowLabel}
                   </span>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0 text-[10px] font-black">
+                <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 text-[8.5px] sm:text-[10px] font-black whitespace-nowrap">
                   {isRecorded && (
-                    <span className="inline-flex items-center gap-1 text-emerald-700">
-                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                      <span>บันทึกแล้ว</span>
+                    <span className="inline-flex items-center gap-0.5 sm:gap-1 text-emerald-700">
+                      <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-600 shrink-0" />
+                      <span className="sm:hidden">ลงแล้ว</span>
+                      <span className="hidden sm:inline">บันทึกแล้ว</span>
                     </span>
                   )}
                   {isDue && (
-                    <span className="inline-flex items-center gap-1 text-amber-800">
-                      <span className="relative flex h-2 w-2">
+                    <span className="inline-flex items-center gap-0.5 sm:gap-1 text-amber-800">
+                      <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2 shrink-0">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+                        <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-amber-600" />
                       </span>
                       <span>รอบันทึก</span>
                     </span>
                   )}
                   {isMissed && (
-                    <span className="inline-flex items-center gap-1 text-rose-700">
-                      <XCircle className="w-3 h-3 text-rose-600" />
+                    <span className="inline-flex items-center gap-0.5 sm:gap-1 text-rose-700">
+                      <XCircle className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-rose-600 shrink-0" />
                       <span>ยังไม่ลง</span>
                     </span>
                   )}
                   {slot.status === 'upcoming' && (
-                    <span className="inline-flex items-center gap-1 text-slate-500 font-bold">
-                      <Clock className="w-3 h-3 text-slate-400" />
+                    <span className="inline-flex items-center gap-0.5 sm:gap-1 text-slate-500 font-bold">
+                      <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-slate-400 shrink-0" />
                       <span>รอเวลา</span>
                     </span>
                   )}
                 </div>
               </div>
 
+              {/* Mobile-only compact time window */}
+              <div className="sm:hidden text-[8.5px] font-bold text-slate-600 truncate leading-tight">
+                {windowLabel}
+              </div>
+
               {/* Bottom line: Compact summary or machine strip */}
               {scope === 'all' ? (
-                <div className="flex items-center justify-between gap-1 pt-0.5">
-                  <div className="flex flex-wrap gap-0.5">
+                <div className="flex items-center justify-between gap-1 pt-0.5 min-w-0">
+                  <div className="flex flex-wrap gap-0.5 min-w-0">
                     {MACHINES.map((m) => {
                       const done = slot.recordedMachineIds.has(m.id);
                       return (
                         <span
                           key={m.id}
-                          className={`px-1 py-0.2 rounded text-[8px] font-mono font-black border ${
+                          className={`px-0.5 sm:px-1 py-px rounded text-[7.5px] sm:text-[8px] font-mono font-black border leading-none ${
                             done
                               ? 'bg-emerald-600 text-white border-emerald-700'
                               : 'bg-white/80 text-slate-400 border-slate-200'
@@ -506,27 +515,28 @@ export const OeeShiftIndicatorCard: React.FC<OeeShiftIndicatorCardProps> = ({
                       );
                     })}
                   </div>
-                  <span className="text-[9px] font-mono font-black text-slate-600 shrink-0">
+                  <span className="text-[8.5px] sm:text-[9px] font-mono font-black text-slate-600 shrink-0">
                     {slot.recordedMachineIds.size}/{MACHINES.length}
                   </span>
                 </div>
               ) : (
-                <div className="flex items-center justify-between gap-1 text-[10px] font-semibold">
+                <div className="flex items-center justify-between gap-1 text-[8.5px] sm:text-[10px] font-semibold min-w-0">
                   {isRecorded && slot.latestRecord ? (
                     <>
-                      <span className="truncate text-emerald-800">
+                      <span className="hidden sm:inline truncate text-emerald-800">
                         {slot.latestRecord.operator || '-'}
                       </span>
-                      <span className="font-mono font-black text-emerald-700 shrink-0">
-                        OEE {slot.avgOeePct?.toFixed(1)}% • {Math.round(slot.totalGoodKg).toLocaleString()} kg
+                      <span className="font-mono font-black text-emerald-700 truncate sm:shrink-0">
+                        OEE {slot.avgOeePct?.toFixed(1)}%
+                        <span className="hidden sm:inline"> • {Math.round(slot.totalGoodKg).toLocaleString()} kg</span>
                       </span>
                     </>
                   ) : (
                     <>
-                      <span className="text-slate-500 truncate">
+                      <span className="hidden sm:inline text-slate-500 truncate">
                         {isDue ? 'กำลังทำงานในกะนี้' : isMissed ? `ไม่มีข้อมูล ${formatYMDToDMY(viewDate || todayYMD)}` : 'รอเข้ากะ'}
                       </span>
-                      <span className="text-[9px] font-black text-blue-600 shrink-0">
+                      <span className="text-[8.5px] sm:text-[9px] font-black text-blue-600 truncate sm:shrink-0">
                         เลือก {slot.shiftKey} →
                       </span>
                     </>

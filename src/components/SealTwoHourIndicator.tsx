@@ -273,8 +273,8 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
         </div>
       </div>
 
-      {/* Compact 12 x 2-Hour Indicator Strip */}
-      <div className="grid grid-cols-4 sm:grid-cols-6 xl:grid-cols-12 gap-1.5">
+      {/* Compact 12 x 2-Hour Indicator Strip (6 cols x 2 rows) */}
+      <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
         {summary.slots.map((slot) => {
           const isChecked = slot.status === 'checked';
           const isDue = slot.status === 'due';
@@ -306,29 +306,39 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
             <div
               key={slot.slotIndex}
               title={titleDetail}
-              className={`rounded-xl border px-2 py-1 transition-all flex flex-col gap-0.5 ${cardStyle} ${shiftBorder}`}
+              className={`min-w-0 rounded-lg sm:rounded-xl border px-1 py-1 sm:px-2 sm:py-1 transition-all flex flex-col gap-0.5 ${cardStyle} ${shiftBorder}`}
             >
               {/* Top line: compact time + status icon */}
-              <div className="flex items-center justify-between gap-1">
-                <span className="font-mono text-[10px] font-black tracking-tight whitespace-nowrap">
+              <div className="flex items-center justify-between gap-0.5 min-w-0">
+                <span className="font-mono text-[8.5px] sm:text-[10px] font-black tracking-tighter sm:tracking-tight whitespace-nowrap">
                   {slot.compactLabel}
                 </span>
-                {isChecked && <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />}
+                {isChecked && <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-600 shrink-0" />}
                 {isDue && (
-                  <span className="relative flex h-2 w-2 shrink-0">
+                  <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2 shrink-0">
                     <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-600" />
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-amber-600" />
                   </span>
                 )}
-                {isMissed && <XCircle className="w-3 h-3 text-rose-600 shrink-0" />}
+                {isMissed && <XCircle className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-rose-600 shrink-0" />}
                 {slot.status === 'upcoming' && <Clock className="w-2.5 h-2.5 text-slate-400 shrink-0" />}
               </div>
 
               {/* Bottom line: ultra-concise status */}
-              <div className="flex items-center justify-between gap-1 text-[9px] font-bold leading-tight">
+              <div className="flex items-center justify-between gap-0.5 text-[7.5px] sm:text-[9px] font-bold leading-tight min-w-0">
                 {isChecked ? (
                   <span className="font-mono text-emerald-700 truncate">
-                    {scope === 'all' ? `${slot.checkedMachinesCount}/${totalMachines} เครื่อง` : `✔ ${slot.latestTime || '-'}`}
+                    {scope === 'all' ? (
+                      <>
+                        {slot.checkedMachinesCount}/{totalMachines}
+                        <span className="hidden sm:inline"> เครื่อง</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="hidden sm:inline">✔ </span>
+                        {slot.latestTime || '-'}
+                      </>
+                    )}
                   </span>
                 ) : isDue ? (
                   <span className="text-amber-800 truncate">รอตรวจ</span>
@@ -338,9 +348,9 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
                   <span className="text-slate-400 truncate">รอเวลา</span>
                 )}
                 {slot.hasFail ? (
-                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 shrink-0" title="พบค่าหลุดสเปค" />
+                  <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-rose-500 shrink-0" title="พบค่าหลุดสเปค" />
                 ) : slot.isInActiveShift ? (
-                  <span className="text-[8px] font-black text-blue-600 shrink-0">{shift}</span>
+                  <span className="text-[7px] sm:text-[8px] font-black text-blue-600 shrink-0">{shift}</span>
                 ) : null}
               </div>
             </div>
