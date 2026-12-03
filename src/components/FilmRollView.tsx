@@ -5,16 +5,18 @@ import {
   ClipboardEdit,
   Clock,
   Factory,
+  FileSpreadsheet,
   History,
   ImagePlus,
-  RotateCw,
   Save,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
 import { Modern24HTimeInput, isValid24HTime, normalize24HOnBlur } from './Modern24HTimeInput';
+import DeletePinModal from './DeletePinModal';
 import {
   MACHINES,
   INSPECTORS,
@@ -38,8 +40,6 @@ export interface FilmRollViewProps {
   filmRecords: any[];
   setFilmRecords: React.Dispatch<React.SetStateAction<any[]>>;
   defaultOperator: string;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   showToast: (msg: string) => void;
   onPreviewPhoto: (photo: { url: string; title: string } | null) => void;
   cardBg: string;
@@ -52,8 +52,6 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
   filmRecords,
   setFilmRecords,
   defaultOperator,
-  isSyncingSheets,
-  onSyncSheets,
   showToast,
   onPreviewPhoto,
   cardBg,
@@ -74,6 +72,9 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
   const [filmHistFilterOperator, setFilmHistFilterOperator] = useState<string>('all');
   const [filmHistFilterSupplier, setFilmHistFilterSupplier] = useState<string>('all');
   const [filmVisibleCount, setFilmVisibleCount] = useState<number>(24);
+  const [isExportingExcel, setIsExportingExcel] = useState<boolean>(false);
+  const [isSavingFilm, setIsSavingFilm] = useState<boolean>(false);
+  const [pendingDeleteFilm, setPendingDeleteFilm] = useState<any | null>(null);
 
   const filmCameraInputRef = useRef<HTMLInputElement | null>(null);
   const filmGalleryInputRef = useRef<HTMLInputElement | null>(null);
@@ -188,17 +189,6 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
               <span>แดชบอร์ดสรุปการเปลี่ยนม้วนฟิล์ม (Film Roll Analytics)</span>
             </h3>
             <p className="text-xs text-slate-500">วิเคราะห์ปริมาณการเปลี่ยนม้วนฟิล์มแยกตาม Supplier (TG / S&S), กะการทำงาน, เครื่องจักร และผู้บันทึก</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={onSyncSheets}
-              disabled={isSyncingSheets}
-              className="px-3.5 py-2 rounded-xl bg-purple-500/15 border border-purple-500/35 text-purple-800 text-xs font-black flex items-center gap-1.5 hover:bg-purple-500/25 transition shadow-sm disabled:opacity-60"
-            >
-              <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-              {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-            </button>
           </div>
         </div>
 
@@ -463,6 +453,221 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
   };
 
   const filteredFilmRecs = filmRecords.filter(filterFilmRow);
+
+  const resolveImageForExcel = async (
+    rawPhoto: string
+  ): Promise<{ base64: string; extension: 'jpeg' | 'png'; width: number; height: number } | null> => {
+    if (!rawPhoto) return null;
+
+    const loadViaCanvas = (src: string, useCors: boolean): Promise<{ base64: string; extension: 'jpeg'; width: number; height: number } | null> =>
+      new Promise((resolve) => {
+        const img = new Image();
+        if (useCors) img.crossOrigin = 'anonymous';
+        const timer = setTimeout(() => resolve(null), 6000);
+        img.onload = () => {
+          clearTimeout(timer);
+          try {
+            const natW = img.naturalWidth || 320;
+            const natH = img.naturalHeight || 240;
+            const maxDim = 480;
+            const scale = Math.min(1, maxDim / Math.max(natW, natH));
+            const w = Math.max(1, Math.round(natW * scale));
+            const h = Math.max(1, Math.round(natH * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(null);
+              return;
+            }
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+            resolve({ base64: jpegDataUrl, extension: 'jpeg', width: w, height: h });
+          } catch {
+            resolve(null);
+          }
+        };
+        img.onerror = () => {
+          clearTimeout(timer);
+          resolve(null);
+        };
+        img.src = src;
+      });
+
+    const trimmed = rawPhoto.trim();
+    if (trimmed.startsWith('data:image/')) {
+      const res = await loadViaCanvas(trimmed, false);
+      if (res) return res;
+      const isPng = trimmed.startsWith('data:image/png');
+      return { base64: trimmed, extension: isPng ? 'png' : 'jpeg', width: 320, height: 240 };
+    }
+
+    const driveId = extractGoogleDriveFileId(trimmed);
+    const candidates = driveId
+      ? [
+          `https://lh3.googleusercontent.com/d/${driveId}=w800`,
+          `https://drive.google.com/thumbnail?id=${driveId}&sz=w800`,
+          `https://drive.google.com/uc?export=view&id=${driveId}`,
+        ]
+      : [normalizeDriveImageUrl(trimmed) || trimmed];
+
+    for (const candidate of candidates) {
+      const res = await loadViaCanvas(candidate, true);
+      if (res) return res;
+    }
+    return null;
+  };
+
+  const handleExportFilmExcel = async () => {
+    if (isExportingExcel) return;
+    const rowsToExport = filteredFilmRecs.length > 0 ? filteredFilmRecs : filmRecords;
+    if (rowsToExport.length === 0) {
+      showToast('ไม่มีข้อมูลม้วนฟิล์มสำหรับส่งออก Excel');
+      return;
+    }
+
+    setIsExportingExcel(true);
+    showToast('กำลังสร้างไฟล์ Excel พร้อมรูปภาพป้าย Tag...');
+    try {
+      const ExcelJSModule = await import('exceljs');
+      const ExcelJS = ExcelJSModule.default || (ExcelJSModule as any);
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'SMART PACKING PRO';
+      workbook.created = new Date();
+
+      const ws = workbook.addWorksheet('FilmRollHistory', {
+        views: [{ state: 'frozen', ySplit: 1 }],
+      });
+
+      ws.columns = [
+        { header: 'ลำดับ', key: 'seq', width: 8 },
+        { header: 'เครื่องจักร', key: 'machine', width: 25 },
+        { header: 'Supplier', key: 'supplier', width: 12 },
+        { header: 'กะ', key: 'shift', width: 14 },
+        { header: 'วันที่เปลี่ยน', key: 'filmDate', width: 15 },
+        { header: 'เวลาเปลี่ยน', key: 'changeTime', width: 14 },
+        { header: 'ผู้บันทึก', key: 'operator', width: 24 },
+        { header: 'รูปป้าย Tag', key: 'tagPhoto', width: 20 },
+      ];
+
+      const headerRow = ws.getRow(1);
+      headerRow.height = 28;
+      headerRow.eachCell((cell: any) => {
+        cell.font = { bold: true, color: { argb: 'FFFFFFFF' }, size: 11 };
+        cell.fill = {
+          type: 'pattern',
+          pattern: 'solid',
+          fgColor: { argb: 'FF6D28D9' },
+        };
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        cell.border = {
+          top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+          right: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+        };
+      });
+
+      const resolvedImages = await Promise.all(
+        rowsToExport.map(async (fr) => {
+          const src = fr.tagPhoto || fr.rawTagPhoto;
+          if (!src) return null;
+          return resolveImageForExcel(String(src));
+        })
+      );
+
+      let embeddedCount = 0;
+
+      rowsToExport.forEach((fr, idx) => {
+        const excelRowNumber = idx + 2;
+        const imgData = resolvedImages[idx];
+        const rawSrc = fr.rawTagPhoto || fr.tagPhoto || '';
+        const hasAnyPhotoText = Boolean(rawSrc);
+
+        const row = ws.addRow({
+          seq: idx + 1,
+          machine: fr.machine || '-',
+          supplier: fr.supplier || '-',
+          shift: `กะ ${fr.shift || '-'} (${fr.shiftType || '8h'})`,
+          filmDate: fr.filmDate || '-',
+          changeTime: fr.changeTime || '-',
+          operator: fr.operator || '-',
+          tagPhoto: imgData ? '' : hasAnyPhotoText && String(rawSrc).startsWith('http') ? String(rawSrc) : hasAnyPhotoText ? 'มีรูปภาพ' : '-',
+        });
+
+        row.height = imgData ? 82 : 24;
+        row.eachCell((cell: any, colNumber: number) => {
+          cell.font = { size: 10, color: { argb: 'FF1E293B' } };
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: colNumber === 2 || colNumber === 7 ? 'left' : 'center',
+            wrapText: true,
+          };
+          cell.border = {
+            top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+            right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+          };
+          if (idx % 2 === 1) {
+            cell.fill = {
+              type: 'pattern',
+              pattern: 'solid',
+              fgColor: { argb: 'FFF8FAFC' },
+            };
+          }
+        });
+
+        if (imgData) {
+          const imageId = workbook.addImage({
+            base64: imgData.base64,
+            extension: imgData.extension,
+          });
+          const maxBoxW = 112;
+          const maxBoxH = 98;
+          const ratio = Math.min(maxBoxW / imgData.width, maxBoxH / imgData.height);
+          const drawW = Math.max(24, Math.round(imgData.width * ratio));
+          const drawH = Math.max(24, Math.round(imgData.height * ratio));
+
+          ws.addImage(imageId, {
+            tl: { col: 7.08, row: excelRowNumber - 1 + 0.08 },
+            ext: { width: drawW, height: drawH },
+            editAs: 'oneCell',
+          });
+          embeddedCount++;
+        } else if (hasAnyPhotoText && String(rawSrc).startsWith('http')) {
+          const photoCell = row.getCell(8);
+          photoCell.value = { text: 'เปิดดูรูปภาพ', hyperlink: String(rawSrc) };
+          photoCell.font = { size: 10, color: { argb: 'FF2563EB' }, underline: true };
+        }
+      });
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `SmartPackingPRO_FilmRoll_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+
+      showToast(
+        `ส่งออก Excel สำเร็จ (${rowsToExport.length} รายการ${embeddedCount > 0 ? ` • แนบรูปภาพ ${embeddedCount} รูป` : ''}) ✔`
+      );
+    } catch (err) {
+      console.error('Export Film Roll Excel error:', err);
+      showToast('ไม่สามารถส่งออก Excel ได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsExportingExcel(false);
+    }
+  };
 
   return (
     <div className="w-full space-y-5">
@@ -803,7 +1008,9 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
               <div className="flex gap-3 pt-1">
                 <button
                   type="button"
+                  disabled={isSavingFilm}
                   onClick={async () => {
+                    if (isSavingFilm) return;
                     if (!filmOperator) {
                       showToast('กรุณาเลือกผู้บันทึก (Operator)');
                       return;
@@ -819,12 +1026,16 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                       showToast('กรุณาถ่ายหรือแนบรูปป้าย tag ม้วนฟิล์ม');
                       return;
                     }
+                    setIsSavingFilm(true);
                     const now = new Date();
                     const formattedDate = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
+                    const docId = `film_${Date.now()}`;
 
                     const mObj = MACHINES.find((m) => m.id === filmMachine) || MACHINES[0];
                     const newFilmRec = {
-                      id: String(Date.now()),
+                      id: docId,
+                      _docId: docId,
+                      _pendingFirestore: true,
                       machine: mObj.name,
                       operator: filmOperator,
                       shift: filmShift,
@@ -833,25 +1044,41 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                       filmDate: formattedDate,
                       changeTime: normalizedChangeTime,
                       tagPhoto: filmTagPhoto,
-                      datetime: new Date().toISOString(),
+                      datetime: now.toISOString(),
+                      createdAt: now.toISOString(),
                     };
-                    const updated = [newFilmRec, ...filmRecords];
-                    setFilmRecords(updated);
-                    LocalCache.setLocalFilmRollRecords(updated);
+                    setFilmRecords((prev) => {
+                      const next = [newFilmRec, ...prev.filter((r) => String(r?.id) !== docId)];
+                      LocalCache.setLocalFilmRollRecords(next);
+                      return next;
+                    });
                     setFilmTagPhoto(null);
-                    showToast('บันทึกตรวจสอบม้วนฟิล์มลง Firebase สำเร็จ (ซิงค์เข้า Sheet ~5 วินาที) ✔');
 
                     try {
                       const db = await loadDatabaseService();
-                      await db.submitFilmRollRecord(newFilmRec);
+                      const res = await db.submitFilmRollRecord(newFilmRec);
+                      if (res?.savedRecord) {
+                        setFilmRecords((prev) => {
+                          const next = prev.map((r) => (String(r?.id) === docId ? res.savedRecord : r));
+                          LocalCache.setLocalFilmRollRecords(next);
+                          return next;
+                        });
+                      }
+                      if (res?.syncedToFirebase) {
+                        showToast('บันทึกตรวจสอบม้วนฟิล์มลง Firebase สำเร็จ ✔');
+                      } else {
+                        showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+                      }
                     } catch (err) {
                       console.warn('Failed to save film roll record to Firebase:', err);
                       showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+                    } finally {
+                      setIsSavingFilm(false);
                     }
                   }}
-                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                  className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
                 >
-                  <Save className="w-4 h-4" /> บันทึกตรวจสอบม้วนฟิล์ม
+                  <Save className="w-4 h-4" /> {isSavingFilm ? 'กำลังบันทึกลง Firebase...' : 'บันทึกตรวจสอบม้วนฟิล์ม'}
                 </button>
               </div>
             </div>
@@ -880,15 +1107,17 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                 </h3>
                 <p className="text-xs text-slate-500">รายการประวัติการตรวจสอบ Lot ม้วนฟิล์ม ความหนา ความกว้าง และผลการตรวจ</p>
               </div>
-              <button
-                type="button"
-                onClick={onSyncSheets}
-                disabled={isSyncingSheets}
-                className="px-3.5 py-2 rounded-xl bg-purple-500/15 border border-purple-500/35 text-purple-800 text-xs font-black flex items-center gap-1.5 hover:bg-purple-500/25 transition shadow-sm self-start sm:self-auto disabled:opacity-60"
-              >
-                <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-                {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-              </button>
+              <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleExportFilmExcel}
+                  disabled={isExportingExcel}
+                  className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-800 text-xs font-black flex items-center gap-1.5 hover:bg-emerald-500/30 transition shadow-sm disabled:opacity-60"
+                >
+                  <FileSpreadsheet className="w-4 h-4" />
+                  {isExportingExcel ? 'กำลังสร้าง Excel...' : 'Export Excel (พร้อมรูป)'}
+                </button>
+              </div>
             </div>
 
             <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5`}>
@@ -1019,9 +1248,18 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
             )}
 
             {filteredFilmRecs.length === 0 ? (
-              <div className={`rounded-3xl backdrop-blur-xl border p-12 text-center space-y-3 ${cardBg}`}>
+              <div className={`rounded-3xl backdrop-blur-xl border p-12 text-center space-y-2 ${cardBg}`}>
                 <Box className="w-12 h-12 mx-auto text-slate-400 opacity-50" />
-                <h3 className="text-base font-black text-slate-900 font-display">ไม่พบประวัติม้วนฟิล์มตามเงื่อนไขการกรอง</h3>
+                <h3 className="text-base font-black text-slate-900 font-display">
+                  {filmRecords.length === 0
+                    ? 'ยังไม่มีประวัติม้วนฟิล์ม (0 รายการ)'
+                    : 'ไม่พบประวัติม้วนฟิล์มตามเงื่อนไขการกรอง'}
+                </h3>
+                {filmRecords.length === 0 && (
+                  <p className="text-xs text-slate-500">
+                    เมื่อบันทึกข้อมูลจากแท็บ &quot;บันทึกเปลี่ยนม้วนฟิล์ม&quot; รายการจะถูกจัดเก็บลง Firebase และแสดงที่นี่ทันที
+                  </p>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -1036,7 +1274,8 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                           <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">📅 วันที่เปลี่ยน</th>
                           <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">🕒 เวลาเปลี่ยน</th>
                           <th className="py-2.5 px-3 border-r border-purple-500/60 whitespace-nowrap">👤 ผู้บันทึก</th>
-                          <th className="py-2.5 px-3 text-center whitespace-nowrap">📷 รูป Tag</th>
+                          <th className="py-2.5 px-3 border-r border-purple-500/60 text-center whitespace-nowrap">📷 รูป Tag</th>
+                          <th className="py-2.5 px-3 text-center whitespace-nowrap">จัดการ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
@@ -1072,59 +1311,69 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                               <td className="py-2 px-3 border-r border-slate-200 font-semibold text-slate-700 whitespace-nowrap">
                                 {fr.operator || '-'}
                               </td>
-                              <td className="py-1.5 px-3 text-center whitespace-nowrap">
-                                {fr.tagPhoto ? (
-                                  (() => {
-                                    const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
-                                    const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
-                                    return (
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          onPreviewPhoto({
-                                            url: resolvedSrc,
-                                            title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
-                                          })
-                                        }
-                                        title="คลิกเพื่อดูรูปขนาดใหญ่"
-                                        className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
-                                      >
-                                        <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
-                                          <img
-                                            src={resolvedSrc}
-                                            alt="Film Roll Tag"
-                                            referrerPolicy="no-referrer"
-                                            loading="lazy"
-                                            onError={(e) => {
-                                              const img = e.currentTarget;
-                                              const step = img.dataset.fallbackStep || '0';
-                                              if (driveId && step === '0') {
-                                                img.dataset.fallbackStep = '1';
-                                                img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
-                                              } else if (driveId && step === '1') {
-                                                img.dataset.fallbackStep = '2';
-                                                img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
-                                              } else {
-                                                img.style.display = 'none';
-                                                const fallbackEl = img.nextElementSibling as HTMLElement | null;
-                                                if (fallbackEl) fallbackEl.style.display = 'flex';
-                                              }
-                                            }}
-                                            className="w-full h-full object-cover"
-                                          />
-                                          <div style={{ display: 'none' }} className="w-full h-full items-center justify-center text-purple-400 bg-purple-50">
-                                            <Camera className="w-3.5 h-3.5" />
+                                <td className="py-1.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">
+                                  {fr.tagPhoto ? (
+                                    (() => {
+                                      const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
+                                      const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
+                                      return (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onPreviewPhoto({
+                                              url: resolvedSrc,
+                                              title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
+                                            })
+                                          }
+                                          title="คลิกเพื่อดูรูปขนาดใหญ่"
+                                          className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
+                                        >
+                                          <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
+                                            <img
+                                              src={resolvedSrc}
+                                              alt="Film Roll Tag"
+                                              referrerPolicy="no-referrer"
+                                              loading="lazy"
+                                              onError={(e) => {
+                                                const img = e.currentTarget;
+                                                const step = img.dataset.fallbackStep || '0';
+                                                if (driveId && step === '0') {
+                                                  img.dataset.fallbackStep = '1';
+                                                  img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
+                                                } else if (driveId && step === '1') {
+                                                  img.dataset.fallbackStep = '2';
+                                                  img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
+                                                } else {
+                                                  img.style.display = 'none';
+                                                  const fallbackEl = img.nextElementSibling as HTMLElement | null;
+                                                  if (fallbackEl) fallbackEl.style.display = 'flex';
+                                                }
+                                              }}
+                                              className="w-full h-full object-cover"
+                                            />
+                                            <div style={{ display: 'none' }} className="w-full h-full items-center justify-center text-purple-400 bg-purple-50">
+                                              <Camera className="w-3.5 h-3.5" />
+                                            </div>
                                           </div>
-                                        </div>
-                                        <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
-                                      </button>
-                                    );
-                                  })()
-                                ) : (
-                                  <span className="text-[11px] text-slate-400 font-medium">-</span>
-                                )}
-                              </td>
-                            </tr>
+                                          <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
+                                        </button>
+                                      );
+                                    })()
+                                  ) : (
+                                    <span className="text-[11px] text-slate-400 font-medium">-</span>
+                                  )}
+                                </td>
+                                <td className="py-2 px-3 text-center whitespace-nowrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteFilm(fr)}
+                                    title="ลบรายการนี้"
+                                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                </td>
+                              </tr>
                           );
                         })}
                       </tbody>
@@ -1154,6 +1403,31 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
           </section>
         )}
       </div>
+
+      <DeletePinModal
+        isOpen={Boolean(pendingDeleteFilm)}
+        itemLabel={
+          pendingDeleteFilm
+            ? `${pendingDeleteFilm.machine || 'เครื่องบรรจุ'} • ${pendingDeleteFilm.supplier || '-'} (${pendingDeleteFilm.filmDate || '-'} ${pendingDeleteFilm.changeTime || ''})`
+            : undefined
+        }
+        onClose={() => setPendingDeleteFilm(null)}
+        onConfirmDelete={async () => {
+          if (!pendingDeleteFilm) return;
+          const target = pendingDeleteFilm;
+          const targetDocId = String(target._docId || target.id);
+          setFilmRecords((prev) => {
+            const next = prev.filter(
+              (rec) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
+            );
+            LocalCache.setLocalFilmRollRecords(next);
+            return next;
+          });
+          const db = await loadDatabaseService();
+          await db.deleteFilmRollRecord(target);
+          showToast('ลบรายการม้วนฟิล์มแล้ว ✔');
+        }}
+      />
     </div>
   );
 };

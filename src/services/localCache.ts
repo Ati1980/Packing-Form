@@ -148,7 +148,10 @@ export const LocalCache = {
   getLocalFilmRollRecords(): any[] {
     try {
       const data = localStorage.getItem(FILM_CACHE_KEY);
-      return data ? JSON.parse(data) : [];
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((r: any) => r && !String(r.id || '').startsWith('film_verify_'))
+        : [];
     } catch {
       return [];
     }

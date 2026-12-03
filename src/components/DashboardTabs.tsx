@@ -423,8 +423,6 @@ export interface MachineTrendPanelProps {
   selectedMachine: number;
   setSelectedMachine: React.Dispatch<React.SetStateAction<number>>;
   customSpeedSpecs: Record<number, { std: number; set: number }>;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   cardBg: string;
   inputBg: string;
   textMuted: string;
@@ -436,8 +434,6 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
   selectedMachine,
   setSelectedMachine,
   customSpeedSpecs,
-  isSyncingSheets,
-  onSyncSheets,
   cardBg,
   inputBg,
   textMuted,
@@ -581,15 +577,6 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
             })}
           </select>
         </div>
-        <button
-          type="button"
-          onClick={onSyncSheets}
-          disabled={isSyncingSheets}
-          className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-700 hover:via-indigo-700 hover:to-cyan-700 border border-white/40 text-white text-xs font-black flex items-center gap-1.5 transition-all shadow-lg shadow-blue-600/30 hover:shadow-blue-600/45 active:scale-95 disabled:opacity-60"
-        >
-          <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-          {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-        </button>
       </div>
 
       {/* Machine Health Indicator */}
@@ -767,8 +754,6 @@ export interface OeeReportPanelProps {
   setDashFilterMachine: React.Dispatch<React.SetStateAction<string>>;
   dashViewMode: 'operator' | 'machineOnly' | 'operatorOnly';
   setDashViewMode: React.Dispatch<React.SetStateAction<'operator' | 'machineOnly' | 'operatorOnly'>>;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   showToast: (msg: string) => void;
   cardBg: string;
 }
@@ -785,8 +770,6 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
   setDashFilterMachine,
   dashViewMode,
   setDashViewMode,
-  isSyncingSheets,
-  onSyncSheets,
   showToast,
   cardBg,
 }) => {
@@ -1272,15 +1255,6 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
               </button>
               <button
                 type="button"
-                onClick={onSyncSheets}
-                disabled={isSyncingSheets}
-                className="px-3 py-1.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm border border-white/25 disabled:opacity-60"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-                {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-              </button>
-              <button
-                type="button"
                 onClick={handleExportDashboardExcel}
                 className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1.5 transition shadow-sm"
               >
@@ -1615,8 +1589,6 @@ interface DashboardViewProps {
   setDashFilterMachine: React.Dispatch<React.SetStateAction<string>>;
   dashViewMode: 'operator' | 'machineOnly' | 'operatorOnly';
   setDashViewMode: React.Dispatch<React.SetStateAction<'operator' | 'machineOnly' | 'operatorOnly'>>;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   showToast: (msg: string) => void;
   cardBg: string;
   inputBg: string;
@@ -1648,8 +1620,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   setDashFilterMachine,
   dashViewMode,
   setDashViewMode,
-  isSyncingSheets,
-  onSyncSheets,
   showToast,
   cardBg,
   inputBg,
@@ -1837,15 +1807,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <Sparkles className={`w-3.5 h-3.5 ${aiStatsLoading ? 'animate-spin' : ''}`} />
                 <span>{aiModeStats ? 'AI Mode: ON' : 'AI Mode'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={onSyncSheets}
-                disabled={isSyncingSheets}
-                className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm disabled:opacity-60"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-                {isSyncingSheets ? 'กำลังซิงค์...' : 'อัปเดตข้อมูลล่าสุด'}
               </button>
             </div>
           </div>
@@ -2181,8 +2142,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             selectedMachine={selectedMachine}
             setSelectedMachine={setSelectedMachine}
             customSpeedSpecs={customSpeedSpecs}
-            isSyncingSheets={isSyncingSheets}
-            onSyncSheets={onSyncSheets}
             cardBg={cardBg}
             inputBg={inputBg}
             textMuted={textMuted}
@@ -2201,8 +2160,6 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             setDashFilterMachine={setDashFilterMachine}
             dashViewMode={dashViewMode}
             setDashViewMode={setDashViewMode}
-            isSyncingSheets={isSyncingSheets}
-            onSyncSheets={onSyncSheets}
             showToast={showToast}
             cardBg={cardBg}
           />

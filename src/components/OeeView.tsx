@@ -1,22 +1,32 @@
 import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {
   Activity,
+  AlarmClock,
+  BellRing,
   Box,
   CalendarDays,
+  CheckCircle2,
   ClipboardEdit,
   Clock,
   Factory,
   FileSpreadsheet,
   Gauge,
   History,
-  RotateCw,
   Save,
   ShieldCheck,
   Sparkles,
+  Trash2,
   TrendingUp,
   UserCheck,
 } from 'lucide-react';
 import { DailyEventRecord, InspectionRecord } from '../types';
+import DeletePinModal from './DeletePinModal';
+import {
+  OeeShiftIndicatorCard,
+  computeOeeShiftSchedule,
+  formatYMDToDMY,
+  getOeeTodayYMD,
+} from './OeeShiftIndicator';
 import {
   MACHINES,
   INSPECTORS,
@@ -106,8 +116,6 @@ export interface OeeViewProps {
   setDashFilterMachine: React.Dispatch<React.SetStateAction<string>>;
   dashViewMode: 'operator' | 'machineOnly' | 'operatorOnly';
   setDashViewMode: React.Dispatch<React.SetStateAction<'operator' | 'machineOnly' | 'operatorOnly'>>;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   showToast: (msg: string) => void;
   onSavedSuccess: (msg: string) => void;
   cardBg: string;
@@ -141,8 +149,6 @@ const OeeView: React.FC<OeeViewProps> = ({
   setDashFilterMachine,
   dashViewMode,
   setDashViewMode,
-  isSyncingSheets,
-  onSyncSheets,
   showToast,
   onSavedSuccess,
   cardBg,
@@ -150,6 +156,7 @@ const OeeView: React.FC<OeeViewProps> = ({
 }) => {
   const [speed, setSpeed] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [pendingDeleteOee, setPendingDeleteOee] = useState<InspectionRecord | null>(null);
   const [localConsumedEventIds, setLocalConsumedEventIds] = useState<string[]>(() =>
     LocalCache.getConsumedOeeEventIds()
   );
@@ -607,23 +614,132 @@ const OeeView: React.FC<OeeViewProps> = ({
   const goodKgNum = parseFormattedNumber(goodKg) || 0;
   const qualLive = actKgNum > 0 ? Math.min(100, Math.max(0, (goodKgNum / actKgNum) * 100)) : 0;
 
+  const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
+  const [shiftClockNow, setShiftClockNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setShiftClockNow(new Date()), 20000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const activeDateYMD = reportDate || getOeeTodayYMD(shiftClockNow);
+  const oeeShiftSummary = useMemo(
+    () =>
+      computeOeeShiftSchedule({
+        records: allOeeRecords,
+        machineName: activeMachineObj.name,
+        scope: 'machine',
+        targetDate: activeDateYMD,
+        durationMode: shiftType,
+        now: shiftClockNow,
+      }),
+    [allOeeRecords, activeMachineObj.name, activeDateYMD, shiftType, shiftClockNow]
+  );
+
+  const activeShiftSlot =
+    oeeShiftSummary.slots.find((s) => s.shiftKey === shift) || oeeShiftSummary.slots[0];
+  const isActiveShiftRecorded = activeShiftSlot?.status === 'recorded';
+
   return (
     <div className="w-full space-y-5">
-      <div className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen flex items-center justify-between ${cardBg}`}>
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
-            <FileSpreadsheet className="w-6 h-6" />
+      <div className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen space-y-3.5 ${cardBg}`}>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 text-emerald-600 flex items-center justify-center shrink-0">
+              <FileSpreadsheet className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg md:text-xl font-black font-display text-slate-900">
+                  บันทึกข้อมูล OEE และการผลิต (OEE Production Records)
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-black bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-sm shadow-emerald-500/30">
+                  <BellRing className="w-3.5 h-3.5 animate-pulse" />
+                  <span>บันทึก OEE ทุกกะ (8 ชม. / 12 ชม.)</span>
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                บันทึกค่า Target, Actual, Good, Reject และ Breakdown Time แยกตามกะ A, B, C (8 ชม. และ 12 ชม.)
+              </p>
+            </div>
           </div>
-          <div>
-            <h2 className="text-lg md:text-xl font-black font-display text-slate-900">
-              บันทึกข้อมูล OEE และการผลิต (OEE Production Records)
-            </h2>
-            <p className="text-xs text-slate-500 font-semibold">
-              บันทึกค่า Target, Actual, Good, Reject และ Breakdown Time แยกตามกะและเครื่องจักร
-            </p>
+
+          <div
+            className="flex items-center justify-center gap-3 px-4 py-2 rounded-2xl text-white transition-all duration-300 self-start md:self-auto"
+            style={{
+              backgroundColor: activeMachineObj.color,
+              boxShadow: `0 10px 24px -6px ${activeMachineObj.color}75`,
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span>
+              <span className="font-bold text-xs sm:text-sm tracking-wide font-display">
+                เครื่องบรรจุ 1Kg • No.{activeMachineObj.id}
+              </span>
+            </div>
+            <span className="h-4 w-px bg-white/35"></span>
+            <span className="text-xs font-semibold bg-black/15 px-2.5 py-0.5 rounded-xl whitespace-nowrap">
+              กะ {shift} • {shiftType === '12h' ? '12 ชม.' : '8 ชม.'}
+            </span>
           </div>
         </div>
+
+        {/* Compact Shift Recording Alert Bar */}
+        <div
+          className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 transition-all ${
+            isActiveShiftRecorded
+              ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+              : 'bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-amber-400 text-amber-950 shadow-2xs'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <div
+              className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                isActiveShiftRecorded
+                  ? 'bg-emerald-500 text-white'
+                  : 'bg-amber-500 text-white'
+              }`}
+            >
+              {isActiveShiftRecorded ? (
+                <CheckCircle2 className="w-3.5 h-3.5" />
+              ) : (
+                <AlarmClock className="w-3.5 h-3.5 animate-pulse" />
+              )}
+            </div>
+            <span className="text-[11px] sm:text-xs font-black font-display truncate">
+              {isActiveShiftRecorded && activeShiftSlot?.latestRecord
+                ? `กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) No.${activeMachineObj.id} บันทึกแล้ว • OEE ${activeShiftSlot.avgOeePct?.toFixed(1)}% (${activeShiftSlot.latestRecord.operator || '-'})`
+                : `เตือนบันทึก OEE • กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) No.${activeMachineObj.id} (${formatYMDToDMY(activeDateYMD)}) ยังไม่บันทึก!`}
+            </span>
+          </div>
+
+          <span
+            className={`px-2 py-0.5 rounded-lg text-[10px] font-black font-mono border shrink-0 ${
+              isActiveShiftRecorded
+                ? 'bg-white text-emerald-700 border-emerald-300'
+                : 'bg-rose-600 text-white border-rose-700'
+            }`}
+          >
+            {isActiveShiftRecorded
+              ? `✔ บันทึกแล้ว (${oeeShiftSummary.recordedCount}/3 กะ)`
+              : `⏰ รอบันทึก กะ ${shift}`}
+          </span>
+        </div>
       </div>
+
+      {/* 8h / 12h Shift Indicator Card */}
+      <OeeShiftIndicatorCard
+        records={allOeeRecords}
+        selectedMachine={selectedMachine}
+        shift={shift}
+        shiftType={shiftType}
+        reportDate={reportDate}
+        onSelectShiftSlot={(nextShift, nextDuration) => {
+          setShift(nextShift);
+          if (nextDuration) setShiftType(nextDuration);
+          if (oeeSubTab !== 'form') setOeeSubTab('form');
+        }}
+        cardBg={cardBg}
+      />
 
       {/* View Switcher Tabs */}
       <div
@@ -703,8 +819,6 @@ const OeeView: React.FC<OeeViewProps> = ({
               setDashFilterMachine={setDashFilterMachine}
               dashViewMode={dashViewMode}
               setDashViewMode={setDashViewMode}
-              isSyncingSheets={isSyncingSheets}
-              onSyncSheets={onSyncSheets}
               showToast={showToast}
               cardBg={cardBg}
             />
@@ -1233,15 +1347,6 @@ const OeeView: React.FC<OeeViewProps> = ({
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                 <button
                   type="button"
-                  onClick={onSyncSheets}
-                  disabled={isSyncingSheets}
-                  className="px-3.5 py-2 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-800 text-xs font-black flex items-center gap-1.5 hover:bg-blue-500/25 transition shadow-sm disabled:opacity-60"
-                >
-                  <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-                  {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-                </button>
-                <button
-                  type="button"
                   onClick={handleExportExcel}
                   className="px-4 py-2 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-800 text-xs font-black flex items-center gap-2 hover:bg-emerald-500/30 transition shadow-sm"
                 >
@@ -1393,7 +1498,8 @@ const OeeView: React.FC<OeeViewProps> = ({
                           <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">Plan</th>
                           <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">Run</th>
                           <th className="p-2 bg-amber-600 border-r border-amber-500 text-right whitespace-nowrap">BD</th>
-                          <th className="p-2 bg-slate-700 whitespace-nowrap">💬 หมายเหตุ</th>
+                          <th className="p-2 bg-slate-700 border-r border-slate-600 whitespace-nowrap">💬 หมายเหตุ</th>
+                          <th className="p-2 bg-slate-700 text-center whitespace-nowrap">จัดการ</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
@@ -1451,8 +1557,18 @@ const OeeView: React.FC<OeeViewProps> = ({
                               <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{planTimeVal}m</td>
                               <td className="p-2 border-r border-slate-200 text-right font-mono whitespace-nowrap">{runTimeVal}m</td>
                               <td className="p-2 border-r border-slate-200 text-right font-mono font-bold text-amber-700 whitespace-nowrap">{bdVal}m</td>
-                              <td className="p-2 text-slate-600 max-w-[180px] truncate" title={r.notes || ''}>
+                              <td className="p-2 border-r border-slate-200 text-slate-600 max-w-[180px] truncate" title={r.notes || ''}>
                                 {r.notes || '-'}
+                              </td>
+                              <td className="p-2 text-center whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingDeleteOee(item)}
+                                  title="ลบรายการนี้"
+                                  className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition"
+                                >
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
                               </td>
                             </tr>
                           );
@@ -1484,6 +1600,31 @@ const OeeView: React.FC<OeeViewProps> = ({
           </section>
         )}
       </div>
+
+      <DeletePinModal
+        isOpen={Boolean(pendingDeleteOee)}
+        itemLabel={
+          pendingDeleteOee
+            ? `${pendingDeleteOee.machine || 'เครื่องบรรจุ'} • ${pendingDeleteOee.reportDate || formatDDMMYYYY(pendingDeleteOee.datetime)} (กะ ${pendingDeleteOee.shift || '-'})`
+            : undefined
+        }
+        onClose={() => setPendingDeleteOee(null)}
+        onConfirmDelete={async () => {
+          if (!pendingDeleteOee) return;
+          const target = pendingDeleteOee;
+          const targetDocId = String(target._docId || target.id);
+          setRecords((prev) => {
+            const next = prev.filter(
+              (rec) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
+            );
+            LocalCache.setLocalRecords(next);
+            return next;
+          });
+          const db = await loadDatabaseService();
+          await db.deleteOeeRecord(target);
+          showToast('ลบรายการ OEE แล้ว ✔');
+        }}
+      />
     </div>
   );
 };

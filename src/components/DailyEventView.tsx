@@ -27,6 +27,7 @@ import {
   isValid24HTime,
   normalize24HOnBlur
 } from './Modern24HTimeInput';
+import DeletePinModal from './DeletePinModal';
 
 export interface EventMachineOption {
   id: number;
@@ -145,6 +146,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   const [solution, setSolution] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSyncingFirebase, setIsSyncingFirebase] = useState<boolean>(false);
+  const [pendingDeleteEvent, setPendingDeleteEvent] = useState<DailyEventRecord | null>(null);
 
   // Filters & actions for recorded table (Matches all 3 forms)
   const [filterYear, setFilterYear] = useState<string>('all');
@@ -973,7 +975,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
                       <td className="py-2.5 px-3 text-center">
                         <button
                           type="button"
-                          onClick={() => handleDeleteOne(ev)}
+                          onClick={() => setPendingDeleteEvent(ev)}
                           title="ลบรายการนี้"
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition"
                         >
@@ -988,6 +990,21 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
           </table>
         </div>
       </section>
+
+      <DeletePinModal
+        isOpen={Boolean(pendingDeleteEvent)}
+        itemLabel={
+          pendingDeleteEvent
+            ? `${pendingDeleteEvent.machine} • ${formatDateDMY(pendingDeleteEvent.eventDate)} (${pendingDeleteEvent.startTime}-${pendingDeleteEvent.endTime})`
+            : undefined
+        }
+        onClose={() => setPendingDeleteEvent(null)}
+        onConfirmDelete={async () => {
+          if (pendingDeleteEvent) {
+            await handleDeleteOne(pendingDeleteEvent);
+          }
+        }}
+      />
     </div>
   );
 };

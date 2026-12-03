@@ -9,7 +9,7 @@ import {
   Inbox,
   ListCheck,
   MessageSquare,
-  RotateCw,
+  Trash2,
   UserCheck,
 } from 'lucide-react';
 import { InspectionRecord } from '../types';
@@ -22,6 +22,7 @@ import {
   recordOk,
 } from '../constants/packing';
 import { getSealQuarterInfoForDate } from '../services/localCache';
+import DeletePinModal from './DeletePinModal';
 
 export interface SealHistoryViewProps {
   recentSealLogs: InspectionRecord[];
@@ -38,9 +39,8 @@ export interface SealHistoryViewProps {
   setSealFilterShift: React.Dispatch<React.SetStateAction<string>>;
   sealFilterOperator: string;
   setSealFilterOperator: React.Dispatch<React.SetStateAction<string>>;
-  isSyncingSheets: boolean;
-  onSyncSheets: () => void;
   onQuarterFilterChange: (nextYear: string, nextQuarter: string) => void;
+  onDeleteRecord?: (record: InspectionRecord) => Promise<void> | void;
   showToast: (msg: string) => void;
   cardBg: string;
 }
@@ -84,14 +84,14 @@ const SealHistoryView: React.FC<SealHistoryViewProps> = ({
   setSealFilterShift,
   sealFilterOperator,
   setSealFilterOperator,
-  isSyncingSheets,
-  onSyncSheets,
   onQuarterFilterChange,
+  onDeleteRecord,
   showToast,
   cardBg,
 }) => {
   const [sealVisibleCount, setSealVisibleCount] = useState<number>(24);
   const [expandedCards, setExpandedCards] = useState<Record<string, boolean>>({});
+  const [pendingDeleteSeal, setPendingDeleteSeal] = useState<InspectionRecord | null>(null);
 
   const availableYears = FILTER_YEARS;
 
@@ -170,15 +170,6 @@ const SealHistoryView: React.FC<SealHistoryViewProps> = ({
           <p className="text-xs text-slate-500">รองรับชีตแยก 4 ไตรมาส/ปี (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec)</p>
         </div>
         <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
-          <button
-            type="button"
-            onClick={onSyncSheets}
-            disabled={isSyncingSheets}
-            className="px-3.5 py-2 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-800 text-xs font-black flex items-center gap-1.5 hover:bg-blue-500/25 transition shadow-sm disabled:opacity-60"
-          >
-            <RotateCw className={`w-4 h-4 ${isSyncingSheets ? 'animate-spin' : ''}`} />
-            {isSyncingSheets ? 'กำลังดึงข้อมูล...' : 'ดึงข้อมูลจาก Sheet'}
-          </button>
           <button
             type="button"
             onClick={handleExportExcel}
@@ -446,6 +437,18 @@ const SealHistoryView: React.FC<SealHistoryViewProps> = ({
                           }`}
                         />
                       </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDeleteSeal(r);
+                        }}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        title="ลบรายการนี้"
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition shrink-0"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
 
@@ -514,6 +517,21 @@ const SealHistoryView: React.FC<SealHistoryViewProps> = ({
           )}
         </div>
       )}
+
+      <DeletePinModal
+        isOpen={Boolean(pendingDeleteSeal)}
+        itemLabel={
+          pendingDeleteSeal
+            ? `${pendingDeleteSeal.machine || 'เครื่องบรรจุ'} • ${pendingDeleteSeal.operator || '-'} (${formatDDMMYYYY(pendingDeleteSeal.datetime)})`
+            : undefined
+        }
+        onClose={() => setPendingDeleteSeal(null)}
+        onConfirmDelete={async () => {
+          if (pendingDeleteSeal && onDeleteRecord) {
+            await onDeleteRecord(pendingDeleteSeal);
+          }
+        }}
+      />
     </section>
   );
 };

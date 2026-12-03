@@ -3,10 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, useRef, lazy, Suspense } from 'react';
 import {
+  AlarmClock,
   AlertTriangle,
   Award,
+  BellRing,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -45,6 +47,11 @@ import {
   getDefaultShiftTypeByDate,
 } from './constants/packing';
 import { LocalCache, SealQuarter, loadDatabaseService } from './services/localCache';
+import {
+  SealTwoHourIndicatorCard,
+  computeTwoHourSchedule,
+  getLocalTodayYMD,
+} from './components/SealTwoHourIndicator';
 
 const DailyEventView = lazy(() => import('./components/DailyEventView'));
 const SealHistoryView = lazy(() => import('./components/SealHistoryView'));
@@ -175,7 +182,7 @@ export default function App() {
   const showToast = (msg: string) => {
     setToastMsg(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastMsg(null), 2500);
+    toastTimerRef.current = setTimeout(() => setToastMsg(null), 3800);
   };
 
   useEffect(() => {
@@ -343,36 +350,6 @@ export default function App() {
     }
   }, [selectedMachine, no1Group]);
 
-  const handleSyncFromGoogleSheets = async () => {
-    if (isSyncingSheets) return;
-    setIsSyncingSheets(true);
-    try {
-      const db = await loadDatabaseService();
-      const [oeeRes, sealTemp, filmRoll, dailyEvs] = await Promise.all([
-        db.fetchRecords(true, { reconcileWithSheet: true }),
-        db.fetchSealTempRecords({
-          year: sealFilterYear === 'all' ? 'all' : Number(sealFilterYear),
-          quarter: sealFilterQuarter as SealQuarter | 'all',
-          reconcileWithSheet: true,
-        }),
-        db.fetchFilmRollRecords({ reconcileWithSheet: true }),
-        db.fetchDailyEvents(),
-      ]);
-      setRecords(oeeRes.data);
-      setSealTempRecords(sealTemp);
-      setFilmRecords(filmRoll);
-      setDailyEvents(dailyEvs);
-      showToast(
-        `ดึงข้อมูลล่าสุดแล้ว (OEE ${oeeRes.data.length} / ตรวจเช็ค ${sealTemp.length} / ฟิล์ม ${filmRoll.length} / เหตุการณ์ ${dailyEvs.length})`
-      );
-    } catch (err) {
-      console.warn('Sync from Google Sheets failed:', err);
-      showToast('ไม่สามารถดึงข้อมูลจาก Google Sheet ได้');
-    } finally {
-      setIsSyncingSheets(false);
-    }
-  };
-
   const handleSealQuarterFilterChange = async (nextYear: string, nextQuarter: string) => {
     setSealFilterYear(nextYear);
     setSealFilterQuarter(nextQuarter);
@@ -508,6 +485,27 @@ export default function App() {
     }
   };
 
+  const handleDeleteSealRecord = async (record: InspectionRecord) => {
+    const targetId = String(record._docId || record.id);
+    const matchesTarget = (r: InspectionRecord) =>
+      String(r.id) === String(record.id) || String(r._docId || r.id) === targetId;
+
+    setSealTempRecords((prev) => {
+      const next = prev.filter((r) => !matchesTarget(r));
+      LocalCache.setLocalSealTempRecords(next);
+      return next;
+    });
+    setRecords((prev) => {
+      const next = prev.filter((r) => !matchesTarget(r));
+      LocalCache.setLocalRecords(next);
+      return next;
+    });
+
+    const db = await loadDatabaseService();
+    await db.deleteSealTempRecord(record);
+    showToast('ลบรายการ Seal Temp แล้ว ✔');
+  };
+
   const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
 
   const appBg = 'bg-pink-50 text-slate-800';
@@ -524,6 +522,26 @@ export default function App() {
     sealTempRecords.length > 0
       ? sealTempRecords
       : records.filter((r) => r.recordType === 'sealTemp' || (!r.recordType && r.tempFront != null));
+
+  const [twoHourNow, setTwoHourNow] = useState<Date>(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setTwoHourNow(new Date()), 20000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const currentTwoHourSummary = useMemo(
+    () =>
+      computeTwoHourSchedule({
+        records: recentSealLogs,
+        machineName: activeMachineObj.name,
+        scope: 'machine',
+        targetDate: getLocalTodayYMD(twoHourNow),
+        shift,
+        shiftType,
+        now: twoHourNow,
+      }),
+    [recentSealLogs, activeMachineObj.name, shift, shiftType, twoHourNow]
+  );
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
@@ -694,7 +712,7 @@ export default function App() {
         {currentView === 'form' && (
           <main key="view-form" className="flex-1 p-4 md:p-6 space-y-5 animate-view-enter">
             {/* Active Context Banner */}
-            <section className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen transition-all duration-300 ${cardBg}`}>
+            <section className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen transition-all duration-300 space-y-3.5 ${cardBg}`}>
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5">
                 <div className="flex items-center gap-3">
                   <div
@@ -704,11 +722,17 @@ export default function App() {
                     <SlidersHorizontal className="w-5 h-5" />
                   </div>
                   <div>
-                    <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight font-display">
-                      บันทึกพารามิเตอร์
-                    </h2>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight font-display">
+                        บันทึกพารามิเตอร์
+                      </h2>
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg text-[11px] font-black bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-sm shadow-amber-500/30">
+                        <BellRing className="w-3.5 h-3.5 animate-pulse" />
+                        <span>ตรวจเช็คทุก 2 ชม.</span>
+                      </span>
+                    </div>
                     <p className="text-xs text-slate-500 font-medium mt-0.5">
-                      ตรวจสอบและบันทึกค่ามาตรฐานเครื่องบรรจุประจำกะ
+                      ตรวจสอบและบันทึกค่ามาตรฐานเครื่องบรรจุประจำกะ (กำหนดตรวจทุก 2 ชั่วโมง)
                     </p>
                   </div>
                 </div>
@@ -741,7 +765,63 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {/* Compact 2-Hour Inspection Alert Bar */}
+              {(() => {
+                const curSlot = currentTwoHourSummary.currentSlot;
+                const isCheckedNow = curSlot.status === 'checked';
+                return (
+                  <div
+                    className={`rounded-xl border px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 transition-all ${
+                      isCheckedNow
+                        ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
+                        : 'bg-gradient-to-r from-amber-50 via-orange-50 to-rose-50 border-amber-400 text-amber-950 shadow-2xs'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div
+                        className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 ${
+                          isCheckedNow
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-amber-500 text-white'
+                        }`}
+                      >
+                        {isCheckedNow ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <AlarmClock className="w-3.5 h-3.5 animate-pulse" />
+                        )}
+                      </div>
+                      <span className="text-[11px] sm:text-xs font-black font-display truncate">
+                        {isCheckedNow
+                          ? `รอบ ${curSlot.shortLabel} น. No.${activeMachineObj.id} ตรวจแล้ว (${curSlot.latestTime || '-'} น.)`
+                          : `เตือนตรวจทุก 2 ชม. • รอบ ${curSlot.shortLabel} น. No.${activeMachineObj.id} ยังไม่ได้ตรวจ! (เหลือ ${currentTwoHourSummary.remainingMinutesInCurrentSlot} น.)`}
+                      </span>
+                    </div>
+
+                    <span
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-black font-mono border shrink-0 ${
+                        isCheckedNow
+                          ? 'bg-white text-emerald-700 border-emerald-300'
+                          : 'bg-rose-600 text-white border-rose-700'
+                      }`}
+                    >
+                      {isCheckedNow ? `✔ ตรวจแล้ว (${currentTwoHourSummary.checkedCount} รอบ)` : `⏰ รอตรวจ ${curSlot.compactLabel}`}
+                    </span>
+                  </div>
+                );
+              })()}
             </section>
+
+            {/* 2-Hour Schedule Indicator Card */}
+            <SealTwoHourIndicatorCard
+              records={recentSealLogs}
+              selectedMachine={selectedMachine}
+              shift={shift}
+              shiftType={shiftType}
+              now={twoHourNow}
+              cardBg={cardBg}
+            />
 
             {/* View Switcher Tabs */}
             <div
@@ -809,8 +889,6 @@ export default function App() {
                     selectedMachine={selectedMachine}
                     setSelectedMachine={setSelectedMachine}
                     customSpeedSpecs={MACHINE_SPEED_SPECS}
-                    isSyncingSheets={isSyncingSheets}
-                    onSyncSheets={handleSyncFromGoogleSheets}
                     cardBg={cardBg}
                     inputBg={inputBg}
                     textMuted={textMuted}
@@ -835,9 +913,8 @@ export default function App() {
                     setSealFilterShift={setSealFilterShift}
                     sealFilterOperator={sealFilterOperator}
                     setSealFilterOperator={setSealFilterOperator}
-                    isSyncingSheets={isSyncingSheets}
-                    onSyncSheets={handleSyncFromGoogleSheets}
                     onQuarterFilterChange={handleSealQuarterFilterChange}
+                    onDeleteRecord={handleDeleteSealRecord}
                     showToast={showToast}
                     cardBg={cardBg}
                   />
@@ -1560,8 +1637,6 @@ export default function App() {
                 setDashFilterMachine={setDashFilterMachine}
                 dashViewMode={dashViewMode}
                 setDashViewMode={setDashViewMode}
-                isSyncingSheets={isSyncingSheets}
-                onSyncSheets={handleSyncFromGoogleSheets}
                 showToast={showToast}
                 onSavedSuccess={(msg) => {
                   setModalDesc(msg);
@@ -1586,8 +1661,6 @@ export default function App() {
                 filmRecords={filmRecords}
                 setFilmRecords={setFilmRecords}
                 defaultOperator={operator}
-                isSyncingSheets={isSyncingSheets}
-                onSyncSheets={handleSyncFromGoogleSheets}
                 showToast={showToast}
                 onPreviewPhoto={setPreviewFilmPhoto}
                 cardBg={cardBg}
@@ -1652,8 +1725,6 @@ export default function App() {
                 setDashFilterMachine={setDashFilterMachine}
                 dashViewMode={dashViewMode}
                 setDashViewMode={setDashViewMode}
-                isSyncingSheets={isSyncingSheets}
-                onSyncSheets={handleSyncFromGoogleSheets}
                 showToast={showToast}
                 cardBg={cardBg}
                 inputBg={inputBg}
