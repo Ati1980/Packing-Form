@@ -1385,7 +1385,11 @@ export default function App() {
                               type="text"
                               value={timeFrontBack}
                               onChange={(e) => setTimeFrontBack(e.target.value)}
-                              placeholder="เช่น 120-360"
+                              placeholder={
+                                limits.timeFrontBack
+                                  ? `เช่น ${limits.timeFrontBack[0]}-${limits.timeFrontBack[1]}`
+                                  : 'เช่น 120-360'
+                              }
                               required
                               className={`w-full border rounded-2xl h-11 pl-3.5 pr-10 text-base font-bold font-mono focus:outline-none transition-all ${inputBg}`}
                             />
@@ -1452,7 +1456,11 @@ export default function App() {
                               type="text"
                               value={timeMid}
                               onChange={(e) => setTimeMid(e.target.value)}
-                              placeholder="เช่น 120-360"
+                              placeholder={
+                                limits.timeMid
+                                  ? `เช่น ${limits.timeMid[0]}-${limits.timeMid[1]}`
+                                  : 'เช่น 120-360'
+                              }
                               required
                               className={`w-full border rounded-2xl h-11 pl-3.5 pr-10 text-base font-bold font-mono focus:outline-none transition-all ${inputBg}`}
                             />
