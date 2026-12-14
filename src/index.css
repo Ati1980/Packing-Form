@@ -3,6 +3,7 @@
 @theme {
   --font-sans: 'Roboto', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
   --font-display: 'Prompt', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+  --font-brand: 'Chakra Petch', 'Prompt', 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
   --font-mono: 'Roboto Mono', 'Noto Sans Thai', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
@@ -187,6 +188,61 @@
   animation: text-gradient-flow 4s ease-in-out infinite;
 }
 
+@keyframes brand-reveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes brand-beam-glide {
+  0% {
+    transform: translate3d(-110%, 0, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(220%, 0, 0);
+    opacity: 0;
+  }
+}
+
+.animate-brand-reveal {
+  animation: brand-reveal 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+.brand-beam-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2.5px;
+  border-radius: 9999px;
+  overflow: hidden;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.22), rgba(99, 102, 241, 0.25), rgba(236, 72, 153, 0.22));
+  pointer-events: none;
+}
+
+.brand-beam-runner {
+  display: block;
+  width: 55%;
+  height: 100%;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, transparent, #0ea5e9 30%, #6366f1 65%, #ec4899 100%);
+  animation: brand-beam-glide 2.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
 @keyframes view-enter {
   from {
     opacity: 0;
@@ -326,6 +382,8 @@
   .animate-glass-orb,
   .animate-glass-orb-alt,
   .animate-text-flow,
+  .animate-brand-reveal,
+  .brand-beam-runner,
   .animate-view-enter,
   .animate-subtab-enter,
   .animate-modal-pop,

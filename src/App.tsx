@@ -585,15 +585,22 @@ export default function App() {
               </div>
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
-                  <h1 className="text-base md:text-lg font-extrabold font-display leading-tight truncate flex items-center gap-1.5 text-slate-900">
-                    <span className="text-slate-900 tracking-tight">SMART PACKING</span>
-                    <span
-                      className="font-black bg-clip-text text-transparent animate-text-flow inline-block"
-                      style={{
-                        backgroundImage: 'linear-gradient(90deg, #3498db 0%, #8e44ad 50%, #3498db 100%)',
-                      }}
-                    >
-                      PRO
+                  <h1 className="text-[17px] sm:text-lg md:text-[21px] font-bold font-brand leading-tight flex items-center gap-1.5 text-slate-900">
+                    <span className="animate-brand-reveal text-slate-900 tracking-[-0.02em] transition-transform duration-200 ease-out group-hover:translate-x-0.5">
+                      Smart Packing
+                    </span>
+                    <span className="relative inline-flex items-center italic font-bold tracking-tight transition-transform duration-200 ease-out group-hover:scale-105">
+                      <span
+                        className="bg-clip-text text-transparent pr-0.5"
+                        style={{
+                          backgroundImage: 'linear-gradient(120deg, #0284c7 0%, #6366f1 50%, #ec4899 100%)',
+                        }}
+                      >
+                        Form
+                      </span>
+                      <span aria-hidden="true" className="brand-beam-track">
+                        <span className="brand-beam-runner" />
+                      </span>
                     </span>
                   </h1>
                 </div>
