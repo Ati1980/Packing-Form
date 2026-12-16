@@ -5,7 +5,6 @@ import {
   ClipboardEdit,
   Clock,
   CloudUpload,
-  ExternalLink,
   Factory,
   FileSpreadsheet,
   History,
@@ -1181,9 +1180,6 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                   </svg>
                   <span>ประวัติบันทึกม้วนฟิล์ม (Film Roll Inspection History)</span>
                 </h3>
-                <p className="text-xs text-slate-500">
-                  {sheetSubtitle || 'รายการประวัติการตรวจสอบม้วนฟิล์ม และลิงก์รูปป้าย Tag จาก Google Drive'}
-                </p>
               </div>
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                 {onRefreshFromSheet && (
@@ -1421,40 +1417,27 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                                       const resolvedSrc = normalizeDriveImageUrl(photoSource) || photoSource;
                                       const driveViewUrl = toGoogleDriveViewUrl(photoSource);
                                       return (
-                                        <div className="inline-flex items-center gap-1.5">
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              onPreviewPhoto({
-                                                url: resolvedSrc,
-                                                driveUrl: driveViewUrl || undefined,
-                                                title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
-                                              })
-                                            }
-                                            title="คลิกเพื่อดูรูปขนาดใหญ่จาก Google Drive"
-                                            className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
-                                          >
-                                            <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
-                                              <DriveTagImage
-                                                src={photoSource}
-                                                alt="Film Roll Tag"
-                                                className="w-full h-full object-cover"
-                                              />
-                                            </div>
-                                            <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
-                                          </button>
-                                          {driveViewUrl && (
-                                            <a
-                                              href={driveViewUrl}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              title="เปิดรูปใน Google Drive"
-                                              className="p-1.5 rounded-lg border border-blue-200 bg-blue-50/80 hover:bg-blue-100 text-blue-700 transition inline-flex items-center justify-center"
-                                            >
-                                              <ExternalLink className="w-3.5 h-3.5" />
-                                            </a>
-                                          )}
-                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onPreviewPhoto({
+                                              url: resolvedSrc,
+                                              driveUrl: driveViewUrl || undefined,
+                                              title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
+                                            })
+                                          }
+                                          title="คลิกเพื่อดูรูปขนาดใหญ่จาก Google Drive"
+                                          className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
+                                        >
+                                          <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
+                                            <DriveTagImage
+                                              src={photoSource}
+                                              alt="Film Roll Tag"
+                                              className="w-full h-full object-cover"
+                                            />
+                                          </div>
+                                          <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
+                                        </button>
                                       );
                                     })()
                                   ) : (

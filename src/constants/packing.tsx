@@ -157,6 +157,9 @@ export const formatDDMMYYYY = (dtStr?: string) => {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 };
 
+const isChecklistPass = (val?: string | null) => val === 'pass' || val === 'ผ่าน';
+const isChecklistFail = (val?: string | null) => val === 'fail' || val === 'ไม่ผ่าน';
+
 export const recordOk = (r: InspectionRecord) => {
   return (
     r.tfStatus !== 'fail' &&
@@ -164,13 +167,87 @@ export const recordOk = (r: InspectionRecord) => {
     r.tmStatus !== 'fail' &&
     r.timeFbStatus !== 'fail' &&
     r.timeMStatus !== 'fail' &&
-    (r.lot === 'pass' || r.lot === 'ผ่าน') &&
-    r.teflon === 'pass' &&
-    r.packSealTop === 'pass' &&
-    r.packSealMid === 'pass' &&
-    r.packSealBot === 'pass' &&
-    r.hole === 'pass'
+    isChecklistPass(r.lot) &&
+    isChecklistPass(r.teflon) &&
+    isChecklistPass(r.packSealTop) &&
+    isChecklistPass(r.packSealMid) &&
+    isChecklistPass(r.packSealBot) &&
+    isChecklistPass(r.hole)
   );
+};
+
+const formatSpecFailDetail = (
+  val: number | string | null | undefined,
+  min: number | null | undefined,
+  max: number | null | undefined,
+  unit: string
+): string => {
+  const numVal = val !== null && val !== undefined && String(val).trim() !== '' ? Number(val) : NaN;
+  const hasMin = typeof min === 'number' && !isNaN(min);
+  const hasMax = typeof max === 'number' && !isNaN(max);
+  let dir = 'นอกเกณฑ์';
+  if (!isNaN(numVal)) {
+    if (hasMin && numVal < min) dir = 'ต่ำกว่าเกณฑ์';
+    else if (hasMax && numVal > max) dir = 'สูงกว่าเกณฑ์';
+  }
+  const rangeStr =
+    hasMin && hasMax
+      ? `${min}–${max} ${unit}`
+      : hasMin
+        ? `≥ ${min} ${unit}`
+        : hasMax
+          ? `≤ ${max} ${unit}`
+          : 'มาตรฐาน';
+  const valStr = val !== null && val !== undefined && String(val).trim() !== '' ? `${val} ${unit}` : '-';
+  return `${valStr} (${dir} ${rangeStr})`;
+};
+
+export const getRecordFailReasons = (r: InspectionRecord, machineId?: number): string[] => {
+  const reasons: string[] = [];
+  const isTopBot = typeof machineId === 'number' && machineId <= 2;
+
+  if (r.tfStatus === 'fail') {
+    reasons.push(
+      `${isTopBot ? 'อุณหภูมิซีลบน' : 'อุณหภูมิซีลหน้า'}: ${formatSpecFailDetail(r.tempFront, r.tempFrontMin, r.tempFrontMax, '°C')}`
+    );
+  }
+  if (r.tbStatus === 'fail') {
+    reasons.push(
+      `${isTopBot ? 'อุณหภูมิซีลล่าง' : 'อุณหภูมิซีลหลัง'}: ${formatSpecFailDetail(r.tempBack, r.tempBackMin, r.tempBackMax, '°C')}`
+    );
+  }
+  if (r.tmStatus === 'fail') {
+    reasons.push(
+      `อุณหภูมิซีลกลาง: ${formatSpecFailDetail(r.tempMid, r.tempMidMin, r.tempMidMax, '°C')}`
+    );
+  }
+  if (r.timeFbStatus === 'fail') {
+    reasons.push(
+      `เวลาซีลหน้า/หลัง: ${formatSpecFailDetail(r.timeFrontBack, r.timeFrontBackMin, r.timeFrontBackMax, 'ms')}`
+    );
+  }
+  if (r.timeMStatus === 'fail') {
+    reasons.push(
+      `เวลาซีลกลาง: ${formatSpecFailDetail(r.timeMid, r.timeMidMin, r.timeMidMax, 'ms')}`
+    );
+  }
+
+  const checklistChecks: Array<{ value?: string | null; label: string }> = [
+    { value: r.lot, label: 'ตรวจ Lot' },
+    { value: r.teflon, label: 'เปลี่ยนเทปล่อนตามรอบ' },
+    { value: r.packSealTop, label: 'รอย Seal ถุงน้ำตาล (บน)' },
+    { value: r.packSealMid, label: 'รอย Seal ถุงน้ำตาล (กลาง)' },
+    { value: r.packSealBot, label: 'รอย Seal ถุงน้ำตาล (ล่าง)' },
+    { value: r.hole, label: 'ตำแหน่งรูเข็ม' },
+  ];
+
+  for (const item of checklistChecks) {
+    if (!isChecklistPass(item.value)) {
+      reasons.push(isChecklistFail(item.value) ? `${item.label}: ไม่ผ่าน` : `${item.label}: ไม่มีข้อมูลผลตรวจ`);
+    }
+  }
+
+  return reasons;
 };
 
 export const compressImageDataUrl = (dataUrl: string, maxDim = 1024, maxBytes = 750000): Promise<string> => {
