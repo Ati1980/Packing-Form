@@ -919,10 +919,14 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 type="button"
                 onClick={onBackToMain}
                 title="กลับหน้าหลัก"
-                className="flex items-center gap-1.5 px-3 py-2 rounded-2xl border border-white/80 bg-white/80 hover:bg-white text-slate-700 hover:text-indigo-700 text-xs font-bold shadow-sm transition-all active:scale-95"
+                className="group relative overflow-hidden cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-white/85 bg-white/85 text-slate-700 hover:text-white hover:border-indigo-400/70 text-xs font-bold shadow-sm hover:shadow-lg hover:shadow-indigo-500/30 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-95 active:translate-y-0 transition-all duration-300 ease-out"
               >
-                <Home className="w-3.5 h-3.5 text-indigo-600" />
-                <span className="hidden sm:inline">หน้าหลัก</span>
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ease-out bg-gradient-to-r from-[#3498db] via-indigo-600 to-[#8e44ad]"
+                />
+                <Home className="relative z-10 w-3.5 h-3.5 text-indigo-600 group-hover:text-white group-hover:scale-110 group-hover:-translate-x-0.5 transition-all duration-300" />
+                <span className="relative z-10 hidden sm:inline">หน้าหลัก</span>
               </button>
             </div>
           </div>
