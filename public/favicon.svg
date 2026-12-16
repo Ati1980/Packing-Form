@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0f2fe" />
+      <stop offset="50%" stop-color="#e0e7ff" />
+      <stop offset="100%" stop-color="#fce7f3" />
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="2" y1="2" x2="62" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="50%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#ec4899" />
+    </linearGradient>
+    <linearGradient id="machBodyGrad" x1="10" y1="14" x2="54" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.32" />
+      <stop offset="50%" stop-color="#6366f1" stop-opacity="0.26" />
+      <stop offset="100%" stop-color="#ec4899" stop-opacity="0.32" />
+    </linearGradient>
+    <linearGradient id="machAccentGrad" x1="14" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0284c7" />
+      <stop offset="55%" stop-color="#4f46e5" />
+      <stop offset="100%" stop-color="#db2777" />
+    </linearGradient>
+    <linearGradient id="pouchFillGrad" x1="20" y1="35" x2="38" y2="53" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#e0e7ff" />
+    </linearGradient>
+  </defs>
+
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bgGrad)" stroke="url(#borderGrad)" stroke-width="2.5" />
+
+  <g transform="translate(3.5 3.5) scale(0.89)">
+    <path d="M17 6H39L34 15H22L17 6Z" fill="url(#machBodyGrad)" stroke="url(#machAccentGrad)" stroke-width="2.4" stroke-linejoin="round" />
+    <path d="M15 6H41" stroke="#3730a3" stroke-width="2.5" stroke-linecap="round" />
+
+    <rect x="41" y="18" width="13" height="34" rx="3" fill="url(#machBodyGrad)" stroke="#3730a3" stroke-width="2.3" />
+    <rect x="44" y="22" width="7" height="5.5" rx="1" fill="#38bdf8" fill-opacity="0.65" stroke="#3730a3" stroke-width="1.6" />
+    <circle cx="45.8" cy="31.5" r="1.4" fill="#10b981" />
+    <circle cx="49.2" cy="31.5" r="1.4" fill="#ec4899" />
+
+    <circle cx="12" cy="21" r="4.5" fill="#ec4899" fill-opacity="0.3" stroke="#3730a3" stroke-width="2.3" />
+    <circle cx="12" cy="21" r="1.5" fill="#3730a3" />
+    <path d="M12 16.5H20L24 21" stroke="#3730a3" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+
+    <path d="M21 15H35L32.5 22H23.5L21 15Z" fill="#4f46e5" fill-opacity="0.16" stroke="#3730a3" stroke-width="2.2" stroke-linejoin="round" />
+    <rect x="24.5" y="22" width="7" height="10" fill="#4f46e5" fill-opacity="0.14" stroke="#3730a3" stroke-width="2.2" />
+
+    <rect x="13.5" y="31" width="7.5" height="4.5" rx="1.2" fill="url(#machAccentGrad)" />
+    <rect x="35" y="31" width="7.5" height="4.5" rx="1.2" fill="url(#machAccentGrad)" />
+
+    <rect x="19.5" y="35.5" width="17" height="16.5" rx="3" fill="url(#pouchFillGrad)" stroke="url(#machAccentGrad)" stroke-width="2.4" />
+    <path d="M20.5 39H35.5" stroke="#3730a3" stroke-width="1.5" stroke-dasharray="1.8 1.6" />
+    <text x="28" y="48" text-anchor="middle" fill="#3730a3" font-size="8" font-weight="800" font-family="sans-serif">1Kg</text>
+
+    <path d="M9 56H55" stroke="url(#machAccentGrad)" stroke-width="2.8" stroke-linecap="round" />
+    <circle cx="15" cy="56" r="1.6" fill="#3730a3" />
+    <circle cx="28" cy="56" r="1.6" fill="#3730a3" />
+    <circle cx="48" cy="56" r="1.6" fill="#3730a3" />
+  </g>
+</svg>

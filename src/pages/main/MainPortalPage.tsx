@@ -79,7 +79,7 @@ export interface MainPortalPageProps {
 
 export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPageProps) {
   const [configs] = useState<MachineConfigs>(loadConfigs);
-  const [activeMachine, setActiveMachine] = useState<MachineId>('rovema');
+  const [activeMachine, setActiveMachine] = useState<MachineId>('hayssen');
   const [isDark, setIsDark] = useState(false);
   const [toastState, setToastState] = useState<{
     visible: boolean;
@@ -425,7 +425,7 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
           </div>
 
           <div className="mb-7 flex flex-wrap items-center justify-center gap-3 sm:mb-9">
-            {(['rovema', 'hayssen'] as MachineId[]).map((machine) => {
+            {(['hayssen', 'rovema'] as MachineId[]).map((machine) => {
               const isSelected = activeMachine === machine;
               const isRovema = machine === 'rovema';
               const borderGrad = isRovema
