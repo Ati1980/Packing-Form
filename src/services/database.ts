@@ -32,6 +32,7 @@ import {
   getSealQuarterSheetName,
   getSealQuarterInfoForDate,
   extractGoogleDriveFileId,
+  toGoogleDriveViewUrl,
   normalizeDriveImageUrl,
   LocalCache,
 } from './localCache';
@@ -42,6 +43,7 @@ export {
   getSealQuarterSheetName,
   getSealQuarterInfoForDate,
   extractGoogleDriveFileId,
+  toGoogleDriveViewUrl,
   normalizeDriveImageUrl,
 };
 export type { SealQuarter };
@@ -471,8 +473,9 @@ const mapFirestoreFilmDoc = (docSnap: any): any => {
     supplier: d.supplier || 'TG',
     filmDate: d.filmDate ? normalizeReportDate(d.filmDate, d.datetime) : normalizeReportDate(d.datetime),
     changeTime: d.changeTime ? normalizeTimeOnly(d.changeTime) : '00:00',
-    tagPhoto: normalizeDriveImageUrl(d.tagPhoto),
-    rawTagPhoto: d.tagPhoto || '',
+    tagPhoto: normalizeDriveImageUrl(d.driveLink || d.tagPhoto),
+    driveLink: toGoogleDriveViewUrl(d.driveLink || d.tagPhoto),
+    rawTagPhoto: d.driveLink || d.tagPhoto || '',
     datetime: d.datetime || new Date().toISOString(),
     backedUpToSheet: Boolean(d.backedUpToSheet),
     backedUpAt: d.backedUpAt ?? null
@@ -1803,7 +1806,15 @@ export const DatabaseService = {
         const supplier = String(pickField(r, ['supplier', 'Supplier']) ?? 'TG').trim();
         const rawChangeTime = pickField(r, ['changeTime', 'เวลาเปลี่ยนม้วนฟิล์ม__formatted', 'เวลาเปลี่ยนม้วนฟิล์ม', 'Change Time']);
         const changeTime = normalizeTimeOnly(rawChangeTime);
-        const rawTagPhoto = pickField(r, ['tagPhoto', 'รูปป้าย Tag', 'Tag Photo', 'รูปป้าย']);
+        const rawLinkCol = pickField(r, ['Link', 'link', 'Drive Link', 'driveLink', 'URL', 'url']);
+        const rawPhotoCol = pickField(r, ['tagPhoto', 'รูปป้าย Tag', 'Tag Photo', 'รูปป้าย']);
+        const rawTagPhoto =
+          (rawLinkCol && extractGoogleDriveFileId(String(rawLinkCol)) ? rawLinkCol : null) ||
+          (rawPhotoCol && extractGoogleDriveFileId(String(rawPhotoCol)) ? rawPhotoCol : null) ||
+          rawLinkCol ||
+          rawPhotoCol ||
+          '';
+        const driveLink = toGoogleDriveViewUrl(rawTagPhoto);
         const tagPhoto = normalizeDriveImageUrl(rawTagPhoto);
         const rowId =
           pickField(r, ['id', 'ID']) ||
@@ -1820,7 +1831,8 @@ export const DatabaseService = {
           filmDate,
           changeTime,
           tagPhoto,
-          rawTagPhoto: rawTagPhoto || '',
+          driveLink,
+          rawTagPhoto: driveLink || rawTagPhoto || '',
           datetime
         };
       });
@@ -1961,11 +1973,16 @@ export const DatabaseService = {
         let parsed1Kg: any[] = [];
         if (isDistinct1Kg && meta1Kg.rows.length > 0) {
           parsed1Kg = this.parseFilmRollSheetRows(meta1Kg.rows, FILM_SHEET_1KG).filter(r => !isDemerMachineName(r.machine));
-        } else {
+        }
+        // If GViz returned no rows OR any row is missing its Google Drive Link/image (e.g. =IMAGE formula or unsynced Drive file),
+        // fetch via Apps Script which reads formulas and auto-links files from Google Drive Folder!
+        const needsGas1Kg = parsed1Kg.length === 0 || parsed1Kg.some(r => !r.driveLink && !r.tagPhoto);
+        if (needsGas1Kg) {
           const gas1Kg = await this.fetchViaAppsScriptWithMeta(FILM_GAS_URL, FILM_SHEET_ID, FILM_SHEET_1KG);
           if (gas1Kg.ok) sheetFetchOk = true;
           if (gas1Kg.rows.length > 0) {
-            parsed1Kg = this.parseFilmRollSheetRows(gas1Kg.rows, FILM_SHEET_1KG).filter(r => !isDemerMachineName(r.machine));
+            const fromGas = this.parseFilmRollSheetRows(gas1Kg.rows, FILM_SHEET_1KG).filter(r => !isDemerMachineName(r.machine));
+            if (fromGas.length > 0) parsed1Kg = fromGas;
           }
         }
         if (parsed1Kg.length > 0) {
@@ -1978,11 +1995,14 @@ export const DatabaseService = {
         let parsedDemer: any[] = [];
         if (isDistinctDemer && metaDemer.rows.length > 0) {
           parsedDemer = this.parseFilmRollSheetRows(metaDemer.rows, FILM_SHEET_DEMER).filter(r => isDemerMachineName(r.machine));
-        } else {
+        }
+        const needsGasDemer = parsedDemer.length === 0 || parsedDemer.some(r => !r.driveLink && !r.tagPhoto);
+        if (needsGasDemer) {
           const gasDemer = await this.fetchViaAppsScriptWithMeta(FILM_GAS_URL, FILM_SHEET_ID, FILM_SHEET_DEMER);
           if (gasDemer.ok) sheetFetchOk = true;
           if (gasDemer.rows.length > 0) {
-            parsedDemer = this.parseFilmRollSheetRows(gasDemer.rows, FILM_SHEET_DEMER).filter(r => isDemerMachineName(r.machine));
+            const fromGas = this.parseFilmRollSheetRows(gasDemer.rows, FILM_SHEET_DEMER).filter(r => isDemerMachineName(r.machine));
+            if (fromGas.length > 0) parsedDemer = fromGas;
           }
         }
         if (parsedDemer.length > 0) {
@@ -2024,11 +2044,17 @@ export const DatabaseService = {
       if (!map.has(r.id) && !fsSignatures.has(sig)) {
         map.set(r.id, r);
       } else {
-        // If Firebase doc has no tagPhoto (or Drive URL missing), enrich from Sheet Drive URL!
+        // Prefer Google Drive link from Sheet whenever existing record lacks a Drive photo!
         const existingEntry = map.get(r.id) || Array.from(map.values()).find(x => filmSig(x) === sig);
-        if (existingEntry && !existingEntry.tagPhoto && r.tagPhoto) {
+        const sheetHasDrive = Boolean(r.driveLink || (r.tagPhoto && extractGoogleDriveFileId(String(r.tagPhoto))));
+        const existingHasDrive = Boolean(
+          existingEntry?.driveLink ||
+            (existingEntry?.tagPhoto && extractGoogleDriveFileId(String(existingEntry.tagPhoto)))
+        );
+        if (existingEntry && ((sheetHasDrive && !existingHasDrive) || (!existingEntry.tagPhoto && r.tagPhoto))) {
           existingEntry.tagPhoto = r.tagPhoto;
-          existingEntry.rawTagPhoto = r.rawTagPhoto || r.tagPhoto;
+          existingEntry.driveLink = r.driveLink || toGoogleDriveViewUrl(r.rawTagPhoto || r.tagPhoto);
+          existingEntry.rawTagPhoto = r.rawTagPhoto || r.driveLink || r.tagPhoto;
         }
       }
     });
@@ -2080,7 +2106,7 @@ export const DatabaseService = {
   async uploadFilmRollToSheetWithMeta(
     record: any,
     sheetName?: string
-  ): Promise<{ ok: boolean; fileUrl: string; sheet: string }> {
+  ): Promise<{ ok: boolean; fileUrl: string; sheet: string; photoError?: string }> {
     const targetSheet = sheetName || getFilmTargetSheetName(record.machine);
     const item = this.buildFilmRollSheetPayloadItem(record, targetSheet);
     const payload = {
@@ -2109,7 +2135,8 @@ export const DatabaseService = {
           return {
             ok: true,
             fileUrl: typeof parsed.fileUrl === 'string' ? parsed.fileUrl : '',
-            sheet: parsed.sheet || targetSheet
+            sheet: parsed.sheet || targetSheet,
+            photoError: typeof parsed.photoError === 'string' ? parsed.photoError : ''
           };
         }
       }
@@ -2354,7 +2381,8 @@ export const DatabaseService = {
       normalizedRecord.backedUpAt = nowIso;
     }
     if (driveUrl) {
-      normalizedRecord.rawTagPhoto = driveUrl;
+      normalizedRecord.driveLink = toGoogleDriveViewUrl(driveUrl) || driveUrl;
+      normalizedRecord.rawTagPhoto = normalizedRecord.driveLink;
       normalizedRecord.tagPhoto = normalizeDriveImageUrl(driveUrl) || driveUrl;
       normalizedRecord._pendingDriveUpload = false;
     } else if (originalPhoto.startsWith('data:image/')) {

@@ -17,6 +17,7 @@ import {
   ClipboardEdit,
   Clock,
   Cpu,
+  ExternalLink,
   Factory,
   FileSpreadsheet,
   Flame,
@@ -56,6 +57,7 @@ import {
   computeTwoHourSchedule,
   getLocalTodayYMD,
 } from '../../components/SealTwoHourIndicator';
+import DriveTagImage from '../../components/DriveTagImage';
 
 const DailyEventView = lazy(() => import('../../components/DailyEventView'));
 const SealHistoryView = lazy(() => import('../../components/SealHistoryView'));
@@ -114,7 +116,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
   const [isBackingUpFilm, setIsBackingUpFilm] = useState<boolean>(false);
   const [filmBackupProgress, setFilmBackupProgress] = useState<string>('');
   const [isBackingUpEvents, setIsBackingUpEvents] = useState<boolean>(false);
-  const [previewFilmPhoto, setPreviewFilmPhoto] = useState<{ url: string; title: string } | null>(null);
+  const [previewFilmPhoto, setPreviewFilmPhoto] = useState<{ url: string; title: string; driveUrl?: string } | null>(null);
 
   // Shared Form Context (persists across Seal Temp, OEE, Daily Events)
   const [shift, setShift] = useState<string>('A');
@@ -2148,20 +2150,35 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
           >
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-black text-slate-800 truncate">{previewFilmPhoto.title}</h4>
-              <button
-                type="button"
-                onClick={() => setPreviewFilmPhoto(null)}
-                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
-              >
-                ปิด ✕
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {previewFilmPhoto.driveUrl && (
+                  <a
+                    href={previewFilmPhoto.driveUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-xs font-bold transition"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Google Drive</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewFilmPhoto(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-black"
+                >
+                  ปิด ✕
+                </button>
+              </div>
             </div>
-            <div className="rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center max-h-[70vh]">
-              <img
-                src={previewFilmPhoto.url}
+            <div className="rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center min-h-[180px] max-h-[70vh]">
+              <DriveTagImage
+                src={previewFilmPhoto.driveUrl || previewFilmPhoto.url}
                 alt="Film Roll Tag Preview"
-                referrerPolicy="no-referrer"
+                loading="eager"
                 className="max-w-full max-h-[68vh] object-contain"
+                fallbackClassName="w-full h-52 flex items-center justify-center text-purple-400 bg-purple-50"
+                iconClassName="w-10 h-10"
               />
             </div>
           </div>

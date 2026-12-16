@@ -70,6 +70,9 @@ export const getSealQuarterInfoForDate = (
   };
 };
 
+export const FILM_GAS_URL =
+  'https://script.google.com/macros/s/AKfycbxhbORz5XB6pjqDaQWLt0cV7kuxC_YArKfh5a5veeRdXWSCvBRbhknlJkuY6LNiqUcO-w/exec';
+
 export const extractGoogleDriveFileId = (url: string): string | null => {
   if (!url || typeof url !== 'string') return null;
   const trimmed = url.trim();
@@ -79,6 +82,18 @@ export const extractGoogleDriveFileId = (url: string): string | null => {
   if (match2) return match2[1];
   const match3 = trimmed.match(/googleusercontent\.com\/d\/([a-zA-Z0-9_-]+)/);
   if (match3) return match3[1];
+  return null;
+};
+
+export const toGoogleDriveViewUrl = (rawUrl: any): string | null => {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  const fileId = extractGoogleDriveFileId(trimmed);
+  if (fileId) {
+    return `https://drive.google.com/file/d/${fileId}/view`;
+  }
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
   return null;
 };
 

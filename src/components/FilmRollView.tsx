@@ -5,6 +5,7 @@ import {
   ClipboardEdit,
   Clock,
   CloudUpload,
+  ExternalLink,
   Factory,
   FileSpreadsheet,
   History,
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Modern24HTimeInput, isValid24HTime, normalize24HOnBlur } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
+import DriveTagImage from './DriveTagImage';
 import {
   MACHINES,
   MachineOption,
@@ -37,6 +39,7 @@ import {
   getSealQuarterInfoForDate,
   loadDatabaseService,
   normalizeDriveImageUrl,
+  toGoogleDriveViewUrl,
 } from '../services/localCache';
 
 export interface FilmRollViewProps {
@@ -46,7 +49,7 @@ export interface FilmRollViewProps {
   setFilmRecords: React.Dispatch<React.SetStateAction<any[]>>;
   defaultOperator: string;
   showToast: (msg: string) => void;
-  onPreviewPhoto: (photo: { url: string; title: string } | null) => void;
+  onPreviewPhoto: (photo: { url: string; title: string; driveUrl?: string } | null) => void;
   cardBg: string;
   inputBg: string;
   machines?: MachineOption[];
@@ -1412,51 +1415,46 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                                 {fr.operator || '-'}
                               </td>
                                 <td className="py-1.5 px-3 border-r border-slate-200 text-center whitespace-nowrap">
-                                  {fr.tagPhoto ? (
+                                  {fr.driveLink || fr.tagPhoto || fr.rawTagPhoto ? (
                                     (() => {
-                                      const resolvedSrc = normalizeDriveImageUrl(fr.tagPhoto) || fr.tagPhoto;
-                                      const driveId = extractGoogleDriveFileId(String(fr.tagPhoto));
+                                      const photoSource = fr.driveLink || fr.rawTagPhoto || fr.tagPhoto;
+                                      const resolvedSrc = normalizeDriveImageUrl(photoSource) || photoSource;
+                                      const driveViewUrl = toGoogleDriveViewUrl(photoSource);
                                       return (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            onPreviewPhoto({
-                                              url: resolvedSrc,
-                                              title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
-                                            })
-                                          }
-                                          title="คลิกเพื่อดูรูปขนาดใหญ่"
-                                          className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
-                                        >
-                                          <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
-                                            <img
-                                              src={resolvedSrc}
-                                              alt="Film Roll Tag"
-                                              referrerPolicy="no-referrer"
-                                              loading="lazy"
-                                              onError={(e) => {
-                                                const img = e.currentTarget;
-                                                const step = img.dataset.fallbackStep || '0';
-                                                if (driveId && step === '0') {
-                                                  img.dataset.fallbackStep = '1';
-                                                  img.src = `https://lh3.googleusercontent.com/d/${driveId}=w1000`;
-                                                } else if (driveId && step === '1') {
-                                                  img.dataset.fallbackStep = '2';
-                                                  img.src = `https://drive.google.com/uc?export=view&id=${driveId}`;
-                                                } else {
-                                                  img.style.display = 'none';
-                                                  const fallbackEl = img.nextElementSibling as HTMLElement | null;
-                                                  if (fallbackEl) fallbackEl.style.display = 'flex';
-                                                }
-                                              }}
-                                              className="w-full h-full object-cover"
-                                            />
-                                            <div style={{ display: 'none' }} className="w-full h-full items-center justify-center text-purple-400 bg-purple-50">
-                                              <Camera className="w-3.5 h-3.5" />
+                                        <div className="inline-flex items-center gap-1.5">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              onPreviewPhoto({
+                                                url: resolvedSrc,
+                                                driveUrl: driveViewUrl || undefined,
+                                                title: `${fr.machine || 'เครื่องบรรจุ'} • Supplier: ${fr.supplier || '-'} (${fr.filmDate || '-'} ${fr.changeTime || ''})`,
+                                              })
+                                            }
+                                            title="คลิกเพื่อดูรูปขนาดใหญ่จาก Google Drive"
+                                            className="inline-flex items-center gap-1.5 p-1 pr-2 rounded-lg border border-purple-200 bg-purple-50/70 hover:bg-purple-100 hover:border-purple-400 transition cursor-pointer group"
+                                          >
+                                            <div className="w-7 h-7 rounded overflow-hidden border border-purple-300 shrink-0 bg-white flex items-center justify-center">
+                                              <DriveTagImage
+                                                src={photoSource}
+                                                alt="Film Roll Tag"
+                                                className="w-full h-full object-cover"
+                                              />
                                             </div>
-                                          </div>
-                                          <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
-                                        </button>
+                                            <span className="text-[11px] font-bold text-purple-800 group-hover:underline">ดูรูป</span>
+                                          </button>
+                                          {driveViewUrl && (
+                                            <a
+                                              href={driveViewUrl}
+                                              target="_blank"
+                                              rel="noopener noreferrer"
+                                              title="เปิดรูปใน Google Drive"
+                                              className="p-1.5 rounded-lg border border-blue-200 bg-blue-50/80 hover:bg-blue-100 text-blue-700 transition inline-flex items-center justify-center"
+                                            >
+                                              <ExternalLink className="w-3.5 h-3.5" />
+                                            </a>
+                                          )}
+                                        </div>
                                       );
                                     })()
                                   ) : (
