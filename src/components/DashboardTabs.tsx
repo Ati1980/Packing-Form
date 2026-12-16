@@ -1265,7 +1265,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full lg:w-[min(calc(100vw-2.5rem),1520px)] lg:relative lg:left-1/2 lg:-translate-x-1/2">
       <div className="pt-1 pb-1">
         <div className="relative flex items-center justify-center">
           <div className="absolute inset-0 flex items-center">
@@ -1440,25 +1440,25 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
           </div>
         )}
 
-        <div className="overflow-x-auto max-h-[500px]">
+        <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-[11px] font-sans">
             <thead>
-              <tr className="text-white font-black uppercase text-[10px] tracking-wider sticky top-0 z-10 shadow">
-                <th className="p-2.5 bg-blue-600 border-r border-blue-500">👤 Operator / Machine</th>
-                <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">📈 OEE %</th>
-                <th className="p-2.5 text-right bg-blue-600 border-r border-blue-500">⚡ Perf %</th>
-                <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⏱️ Speed Std.</th>
-                <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">⚙️ Speed Set</th>
-                <th className="p-2.5 text-right bg-purple-600 border-r border-purple-500">🚀 Speed Act.</th>
-                <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">🎯 Target (kg)</th>
-                <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">📦 Actual (kg)</th>
-                <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">✨ Good (kg)</th>
-                <th className="p-2.5 text-right bg-emerald-600 border-r border-emerald-500">⚠️ Reject (kg)</th>
-                <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">📊 ME %</th>
-                <th className="p-2.5 text-right bg-indigo-600 border-r border-indigo-500">⭐ Quality %</th>
-                <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">📅 Plan Time</th>
-                <th className="p-2.5 text-right bg-amber-600 border-r border-amber-500">⏳ Run Time</th>
-                <th className="p-2.5 text-right bg-amber-600">🔧 BD (Min)</th>
+              <tr className="text-white font-black uppercase text-[10px] tracking-wide leading-tight shadow">
+                <th className="px-2.5 py-2.5 bg-blue-600 border-r border-blue-500 whitespace-nowrap">👤 Operator / Machine</th>
+                <th className="px-1.5 py-2.5 text-right bg-blue-600 border-r border-blue-500">📈 OEE %</th>
+                <th className="px-1.5 py-2.5 text-right bg-blue-600 border-r border-blue-500">⚡ Perf %</th>
+                <th className="px-1.5 py-2.5 text-right bg-purple-600 border-r border-purple-500">⏱️ Speed Std.</th>
+                <th className="px-1.5 py-2.5 text-right bg-purple-600 border-r border-purple-500">⚙️ Speed Set</th>
+                <th className="px-1.5 py-2.5 text-right bg-purple-600 border-r border-purple-500">🚀 Speed Act.</th>
+                <th className="px-1.5 py-2.5 text-right bg-emerald-600 border-r border-emerald-500">🎯 Target (kg)</th>
+                <th className="px-1.5 py-2.5 text-right bg-emerald-600 border-r border-emerald-500">📦 Actual (kg)</th>
+                <th className="px-1.5 py-2.5 text-right bg-emerald-600 border-r border-emerald-500">✨ Good (kg)</th>
+                <th className="px-1.5 py-2.5 text-right bg-emerald-600 border-r border-emerald-500">⚠️ Reject (kg)</th>
+                <th className="px-1.5 py-2.5 text-right bg-indigo-600 border-r border-indigo-500">📊 ME %</th>
+                <th className="px-1.5 py-2.5 text-right bg-indigo-600 border-r border-indigo-500">⭐ Quality %</th>
+                <th className="px-1.5 py-2.5 text-right bg-amber-600 border-r border-amber-500">📅 Plan Time</th>
+                <th className="px-1.5 py-2.5 text-right bg-amber-600 border-r border-amber-500">⏳ Run Time</th>
+                <th className="px-1.5 py-2.5 text-right bg-amber-600">🔧 BD (Min)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
@@ -1476,23 +1476,23 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                   }
                   return machineList.map((mRow) => (
                     <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700 font-bold bg-white">
-                      <td className="p-2.5 border-r border-slate-200 font-semibold flex items-center gap-1.5 font-display">
-                        <span className="w-2.5 h-2.5 rounded-full bg-blue-600"></span> ⚙️ {mRow.name}
+                      <td className="px-2.5 py-2.5 border-r border-slate-200 font-semibold flex items-center gap-1.5 font-display whitespace-nowrap">
+                        <span className="w-2.5 h-2.5 rounded-full bg-blue-600 shrink-0"></span> ⚙️ {mRow.name}
                       </td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
-                      <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.oee)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.perf)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedStd.toFixed(2)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedSet.toFixed(2)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedAct.toFixed(2)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.target).toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.actual).toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.good).toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.reject).toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.me)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.quality)}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.planTime.toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.runTime.toLocaleString()}</td>
+                      <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{mRow.bd.toLocaleString()}</td>
                     </tr>
                   ));
                 }
@@ -1516,45 +1516,45 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                   return (
                     <React.Fragment key={opData.operatorName}>
                       <tr className="bg-blue-50 font-black text-blue-900 border-t-2 border-blue-200">
-                        <td className="p-2.5 flex items-center gap-1.5 font-display">
+                        <td className="px-2.5 py-2.5 flex items-center gap-1.5 font-display whitespace-nowrap">
                           <span className="text-sm">{insObj.emoji}</span> {opData.operatorName}
                         </td>
-                        <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.oee)}</td>
-                        <td className="p-2.5 text-right font-mono font-black">{renderPctBadge(opData.perf)}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.speedStd.toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.speedSet.toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.speedAct.toFixed(2)}</td>
-                        <td className="p-2.5 text-right font-mono">{Math.round(opData.target).toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{Math.round(opData.actual).toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{Math.round(opData.good).toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{Math.round(opData.reject).toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.me)}</td>
-                        <td className="p-2.5 text-right font-mono">{renderPctBadge(opData.quality)}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.planTime.toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.runTime.toLocaleString()}</td>
-                        <td className="p-2.5 text-right font-mono">{opData.bd.toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono font-black whitespace-nowrap">{renderPctBadge(opData.oee)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono font-black whitespace-nowrap">{renderPctBadge(opData.perf)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.speedStd.toFixed(2)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.speedSet.toFixed(2)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.speedAct.toFixed(2)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{Math.round(opData.target).toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{Math.round(opData.actual).toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{Math.round(opData.good).toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{Math.round(opData.reject).toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{renderPctBadge(opData.me)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{renderPctBadge(opData.quality)}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.planTime.toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.runTime.toLocaleString()}</td>
+                        <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{opData.bd.toLocaleString()}</td>
                       </tr>
 
                       {dashViewMode !== 'operatorOnly' &&
                         opData.machineRows.map((mRow) => (
                           <tr key={mRow.name} className="hover:bg-slate-50 transition text-slate-700">
-                            <td className="p-2.5 pl-8 border-r border-slate-200 font-semibold flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span> {mRow.name}
+                            <td className="px-2.5 py-2.5 pl-7 border-r border-slate-200 font-semibold flex items-center gap-1.5 whitespace-nowrap">
+                              <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0"></span> {mRow.name}
                             </td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.oee)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.perf)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedStd.toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedSet.toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.speedAct.toFixed(2)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.target).toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.actual).toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.good).toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{Math.round(mRow.reject).toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.me)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{renderPctBadge(mRow.quality)}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.planTime.toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono border-r border-slate-200">{mRow.runTime.toLocaleString()}</td>
-                            <td className="p-2.5 text-right font-mono">{mRow.bd.toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.oee)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.perf)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedStd.toFixed(2)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedSet.toFixed(2)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.speedAct.toFixed(2)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.target).toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.actual).toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.good).toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{Math.round(mRow.reject).toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.me)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{renderPctBadge(mRow.quality)}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.planTime.toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono border-r border-slate-200 whitespace-nowrap">{mRow.runTime.toLocaleString()}</td>
+                            <td className="px-2 py-2.5 text-right font-mono whitespace-nowrap">{mRow.bd.toLocaleString()}</td>
                           </tr>
                         ))}
                     </React.Fragment>
@@ -1588,22 +1588,22 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                 const avgOee = listForFooter.length > 0 ? (avgMe * avgPerf * avgQual) / 10000 : 0;
 
                 return (
-                  <tr className="bg-blue-700 text-white font-black sticky bottom-0 z-10 shadow">
-                    <td className="p-3 border-r border-blue-600 font-display">📊 Total / Average</td>
-                    <td className="p-3 text-right font-mono">{renderPctBadge(avgOee)}</td>
-                    <td className="p-3 text-right font-mono">{renderPctBadge(avgPerf)}</td>
-                    <td className="p-3 text-right font-mono">{avgStd.toFixed(2)}</td>
-                    <td className="p-3 text-right font-mono">{avgSet.toFixed(2)}</td>
-                    <td className="p-3 text-right font-mono">{avgAct.toFixed(2)}</td>
-                    <td className="p-3 text-right font-mono">{Math.round(totTarget).toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{Math.round(totAction).toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{Math.round(totGood).toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{Math.round(totReject).toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{renderPctBadge(avgMe)}</td>
-                    <td className="p-3 text-right font-mono">{renderPctBadge(avgQual)}</td>
-                    <td className="p-3 text-right font-mono">{totPlan.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{totRun.toLocaleString()}</td>
-                    <td className="p-3 text-right font-mono">{totBd.toLocaleString()}</td>
+                  <tr className="bg-blue-700 text-white font-black shadow">
+                    <td className="px-2.5 py-3 border-r border-blue-600 font-display whitespace-nowrap">📊 Total / Average</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{renderPctBadge(avgOee)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{renderPctBadge(avgPerf)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{avgStd.toFixed(2)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{avgSet.toFixed(2)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{avgAct.toFixed(2)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{Math.round(totTarget).toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{Math.round(totAction).toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{Math.round(totGood).toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{Math.round(totReject).toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{renderPctBadge(avgMe)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{renderPctBadge(avgQual)}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{totPlan.toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{totRun.toLocaleString()}</td>
+                    <td className="px-2 py-3 text-right font-mono whitespace-nowrap">{totBd.toLocaleString()}</td>
                   </tr>
                 );
               })()}
