@@ -18,8 +18,11 @@ import type * as XLSXType from 'xlsx-js-style';
 import { InspectionRecord } from '../types';
 import {
   MACHINES,
+  MachineOption,
+  isSameMachineName,
   MACHINE_SPEED_SPECS,
   INSPECTORS,
+  InspectorOption,
   FILTER_YEARS,
   pad,
   matchesDateFilter,
@@ -36,7 +39,7 @@ import {
 } from '../services/localAiAnalyzer';
 
 const getMaintenanceInsights = (machineName: string, recs: InspectionRecord[]) => {
-  const mRecs = recs.filter((r) => r.machine === machineName);
+  const mRecs = recs.filter((r) => isSameMachineName(r.machine, machineName));
   if (mRecs.length === 0) {
     return {
       level: 'optimal',
@@ -69,9 +72,9 @@ const getMaintenanceInsights = (machineName: string, recs: InspectionRecord[]) =
   }
 };
 
-const getMachineSpec = (mName: string) => {
-  const found = MACHINES.find((m) => m.name === mName);
-  const id = found ? found.id : 1;
+const getMachineSpec = (mName: string, machines: MachineOption[] = MACHINES) => {
+  const found = machines.find((m) => isSameMachineName(m.name, mName));
+  const id = found ? found.id : machines[0]?.id ?? 1;
   return MACHINE_SPEED_SPECS[id] || { std: 34.67, set: 45.00 };
 };
 
@@ -80,7 +83,8 @@ const computeOperatorData = (
   records: InspectionRecord[],
   dashFilterMachine: string,
   dashFilterDate: string,
-  dashFilterShift: string
+  dashFilterShift: string,
+  machines: MachineOption[] = MACHINES
 ) => {
   const insRecs = records.filter((r) => {
     if (r.operator !== opName) return false;
@@ -90,19 +94,20 @@ const computeOperatorData = (
       if (!matchDatetime && !matchReportDate) return false;
     }
     if (dashFilterShift !== 'all' && r.shift !== dashFilterShift) return false;
-    if (dashFilterMachine !== 'all' && r.machine !== dashFilterMachine) return false;
+    if (dashFilterMachine !== 'all' && !isSameMachineName(r.machine, dashFilterMachine)) return false;
     return true;
   });
 
   const activeRecs = insRecs;
+  const fallbackName = machines[0]?.name || 'เครื่องบรรจุ 1Kg No.1';
 
-  let machineNames = Array.from(new Set(activeRecs.map((r) => r.machine || 'เครื่องบรรจุ 1Kg No.1')));
+  let machineNames = Array.from(new Set(activeRecs.map((r) => r.machine || fallbackName)));
   if (dashFilterMachine !== 'all') {
-    machineNames = machineNames.filter((mName) => mName === dashFilterMachine);
+    machineNames = machineNames.filter((mName) => isSameMachineName(mName, dashFilterMachine));
   }
 
   const machineRows = machineNames.map((mName) => {
-    const subRecs = activeRecs.filter((r) => r.machine === mName);
+    const subRecs = activeRecs.filter((r) => isSameMachineName(r.machine, mName));
     const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0);
     const subBd = subRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
     const subRun = Math.max(0, subPlan - subBd);
@@ -183,7 +188,8 @@ const getMachineOnlyList = (
   dashFilterDate: string,
   dashFilterShift: string,
   dashFilterOperator: string,
-  dashFilterMachine: string
+  dashFilterMachine: string,
+  machines: MachineOption[] = MACHINES
 ) => {
   const filtered = records.filter((r) => {
     if (dashFilterDate) {
@@ -193,22 +199,22 @@ const getMachineOnlyList = (
     }
     if (dashFilterShift !== 'all' && r.shift !== dashFilterShift) return false;
     if (dashFilterOperator !== 'all' && r.operator !== dashFilterOperator) return false;
-    if (dashFilterMachine !== 'all' && r.machine !== dashFilterMachine) return false;
+    if (dashFilterMachine !== 'all' && !isSameMachineName(r.machine, dashFilterMachine)) return false;
     return true;
   });
 
-  let machineNames = MACHINES.map((m) => m.name);
+  let machineNames = machines.map((m) => m.name);
   if (dashFilterMachine !== 'all') {
     machineNames = [dashFilterMachine];
   }
 
   return machineNames
     .map((mName) => {
-      const subRecs = filtered.filter((r) => r.machine === mName);
+      const subRecs = filtered.filter((r) => isSameMachineName(r.machine, mName));
       const subPlan = subRecs.reduce((acc, r) => acc + (r.shiftType === '12h' ? 720 : 480), 0);
       const subBd = subRecs.reduce((acc, r) => acc + (r.breakdownMin ?? 0), 0);
       const subRun = Math.max(0, subPlan - subBd);
-      const spec = getMachineSpec(mName);
+      const spec = getMachineSpec(mName, machines);
       const subSpeedStd =
         subRecs.length > 0 ? subRecs.reduce((acc, r) => acc + (Number(r.speedStd) || spec.std), 0) / subRecs.length : 0;
       const subSpeedSet =
@@ -426,6 +432,7 @@ export interface MachineTrendPanelProps {
   cardBg: string;
   inputBg: string;
   textMuted: string;
+  machines?: MachineOption[];
 }
 
 export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
@@ -437,6 +444,7 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
   cardBg,
   inputBg,
   textMuted,
+  machines = MACHINES,
 }) => {
   const [aiModeMachine, setAiModeMachine] = useState(false);
   const [aiMachineLoading, setAiMachineLoading] = useState(false);
@@ -448,15 +456,15 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
   const speedChartInstance = useRef<Chart | null>(null);
   const tempChartInstance = useRef<Chart | null>(null);
 
-  const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
+  const activeMachineObj = machines.find((m) => m.id === selectedMachine) || machines[0];
   const sealTrendSourceRecords = sealTempRecords.length > 0 ? sealTempRecords : records;
-  const dashMachineRecords = sealTrendSourceRecords.filter((r) => r.machine === activeMachineObj.name);
+  const dashMachineRecords = sealTrendSourceRecords.filter((r) => isSameMachineName(r.machine, activeMachineObj.name));
   const dashLatestRecord = dashMachineRecords.length > 0 ? dashMachineRecords[0] : null;
   const dashMachineHealth = !dashLatestRecord ? 'unknown' : recordOk(dashLatestRecord) ? 'good' : 'bad';
 
   useEffect(() => {
     if (!aiModeMachine) return;
-    const machineRecs = sealTrendSourceRecords.filter((r) => r.machine === activeMachineObj.name).slice(0, 25);
+    const machineRecs = sealTrendSourceRecords.filter((r) => isSameMachineName(r.machine, activeMachineObj.name)).slice(0, 25);
     const machineSpeedSpec = customSpeedSpecs[activeMachineObj.id] || MACHINE_SPEED_SPECS[activeMachineObj.id];
     setAiMachineError(null);
     setAiMachineInsight(analyzeMachineLocally(activeMachineObj.name, machineRecs, machineSpeedSpec));
@@ -464,7 +472,7 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
 
   useEffect(() => {
     const recs = sealTrendSourceRecords
-      .filter((r) => r.machine === activeMachineObj.name)
+      .filter((r) => isSameMachineName(r.machine, activeMachineObj.name))
       .slice()
       .sort((a, b) => new Date(a.datetime).getTime() - new Date(b.datetime).getTime())
       .slice(-30);
@@ -546,7 +554,7 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
 
   const insight = getMaintenanceInsights(activeMachineObj.name, sealTrendSourceRecords);
   const triggerMachineAi = () => {
-    const machineRecs = sealTrendSourceRecords.filter((r) => r.machine === activeMachineObj.name).slice(0, 25);
+    const machineRecs = sealTrendSourceRecords.filter((r) => isSameMachineName(r.machine, activeMachineObj.name)).slice(0, 25);
     const machineSpeedSpec = customSpeedSpecs[activeMachineObj.id] || MACHINE_SPEED_SPECS[activeMachineObj.id];
     runLocalAiAnalysis(
       () => analyzeMachineLocally(activeMachineObj.name, machineRecs, machineSpeedSpec),
@@ -559,24 +567,63 @@ export const MachineTrendPanel: React.FC<MachineTrendPanelProps> = ({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <div className="relative w-full max-w-sm">
-          <Factory className="absolute left-3.5 top-3.5 w-4 h-4 text-blue-600 pointer-events-none" />
-          <select
-            value={selectedMachine}
-            onChange={(e) => setSelectedMachine(Number(e.target.value))}
-            className={`w-full border rounded-xl py-2.5 pl-10 pr-4 text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-sm ${inputBg}`}
-          >
-            {MACHINES.map((m) => {
-              const emojis = ['🤖', '⚙️', '⚡', '🚀', '🔮', '📦', '🌟'];
-              const emoji = emojis[(m.id - 1) % emojis.length];
-              return (
-                <option key={m.id} value={m.id}>
-                  {emoji} {m.name}
-                </option>
-              );
-            })}
-          </select>
-        </div>
+        {machines.length === 1 ? (
+          <div className="w-full max-w-sm">
+            <div className="grid grid-cols-1 gap-2">
+              {machines.map((m) => {
+                const isSelected = selectedMachine === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setSelectedMachine(m.id)}
+                    style={
+                      isSelected
+                        ? {
+                            borderColor: m.color,
+                            color: m.color,
+                            backgroundColor: `${m.color}18`,
+                            boxShadow: `0 0 0 2px ${m.color}38, 0 6px 14px -4px ${m.color}55`,
+                          }
+                        : undefined
+                    }
+                    className={`relative overflow-hidden py-2.5 px-4 rounded-2xl font-black text-xs md:text-sm transition-all duration-200 flex items-center justify-center gap-2 border active:scale-95 ${
+                      isSelected
+                        ? 'scale-[1.01]'
+                        : 'bg-slate-50/90 border-slate-200/80 text-slate-700 hover:bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-all"
+                      style={{ backgroundColor: m.color }}
+                    ></span>
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: m.color }}></span>
+                    <span className="font-display">{m.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="relative w-full max-w-sm">
+            <Factory className="absolute left-3.5 top-3.5 w-4 h-4 text-blue-600 pointer-events-none" />
+            <select
+              value={selectedMachine}
+              onChange={(e) => setSelectedMachine(Number(e.target.value))}
+              className={`w-full border rounded-xl py-2.5 pl-10 pr-4 text-xs md:text-sm font-black focus:outline-none focus:ring-2 focus:ring-blue-500/20 shadow-sm ${inputBg}`}
+            >
+              {machines.map((m) => {
+                const emojis = ['🤖', '⚙️', '⚡', '🚀', '🔮', '📦', '🌟'];
+                const emoji = emojis[(m.id - 1) % emojis.length];
+                return (
+                  <option key={m.id} value={m.id}>
+                    {emoji} {m.name}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+        )}
       </div>
 
       {/* Machine Health Indicator */}
@@ -756,6 +803,8 @@ export interface OeeReportPanelProps {
   setDashViewMode: React.Dispatch<React.SetStateAction<'operator' | 'machineOnly' | 'operatorOnly'>>;
   showToast: (msg: string) => void;
   cardBg: string;
+  machines?: MachineOption[];
+  inspectors?: InspectorOption[];
 }
 
 export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
@@ -772,6 +821,8 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
   setDashViewMode,
   showToast,
   cardBg,
+  machines = MACHINES,
+  inspectors = INSPECTORS,
 }) => {
   const [aiModeOee, setAiModeOee] = useState(false);
   const [aiOeeLoading, setAiOeeLoading] = useState(false);
@@ -786,12 +837,12 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
     }
     if (dashFilterShift !== 'all' && r.shift !== dashFilterShift) return false;
     if (dashFilterOperator !== 'all' && r.operator !== dashFilterOperator) return false;
-    if (dashFilterMachine !== 'all' && r.machine !== dashFilterMachine) return false;
+    if (dashFilterMachine !== 'all' && !isSameMachineName(r.machine, dashFilterMachine)) return false;
     return true;
   });
 
   const recordOperators = Array.from(new Set(filteredDashRecords.map((r) => r.operator).filter(Boolean)));
-  const activeOperators = recordOperators.length > 0 ? recordOperators : INSPECTORS.map((i) => i.name);
+  const activeOperators = recordOperators.length > 0 ? recordOperators : inspectors.map((i) => i.name);
   const displayOperators = activeOperators.filter((opName) => {
     if (dashFilterOperator !== 'all' && opName !== dashFilterOperator) return false;
     return true;
@@ -821,7 +872,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
     const rowsToExport: ExportRowItem[] = [];
 
     if (dashViewMode === 'machineOnly') {
-      const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine);
+      const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine, machines);
       machineList.forEach((mRow) => {
         rowsToExport.push({
           kind: 'machineOnly',
@@ -878,7 +929,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
       });
     } else {
       const operatorDataList = displayOperators
-        .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift))
+        .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, machines))
         .filter((d) => d.machineRows.length > 0);
 
       operatorDataList.forEach((opData) => {
@@ -1171,9 +1222,9 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
   const triggerOeeAi = () => {
     const oeeRowsForAi = (
       dashViewMode === 'machineOnly'
-        ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
+        ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine, machines)
         : displayOperators
-            .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift))
+            .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, machines))
             .filter((d) => d.machineRows.length > 0)
     ).map((row: any) => ({
       name: row.name,
@@ -1330,7 +1381,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                 className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 <option value="all">All (ทั้งหมด)</option>
-                {INSPECTORS.map((ins) => (
+                {inspectors.map((ins) => (
                   <option key={ins.name} value={ins.name}>
                     {ins.emoji} {ins.name}
                   </option>
@@ -1348,7 +1399,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                 className="w-full text-[11px] font-bold text-slate-800 bg-white border border-slate-300 rounded-md py-1 px-1.5 focus:outline-none focus:ring-1 focus:ring-blue-500"
               >
                 <option value="all">All (ทุกเครื่อง)</option>
-                {MACHINES.map((m) => (
+                {machines.map((m) => (
                   <option key={m.id} value={m.name}>
                     ⚙️ {m.name}
                   </option>
@@ -1413,7 +1464,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
             <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
               {(() => {
                 if (dashViewMode === 'machineOnly') {
-                  const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine);
+                  const machineList = getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine, machines);
                   if (machineList.length === 0) {
                     return (
                       <tr>
@@ -1447,7 +1498,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                 }
 
                 const operatorDataList = displayOperators
-                  .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift))
+                  .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, machines))
                   .filter((d) => d.machineRows.length > 0);
 
                 if (operatorDataList.length === 0) {
@@ -1461,7 +1512,7 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
                 }
 
                 return operatorDataList.map((opData) => {
-                  const insObj = INSPECTORS.find((i) => i.name === opData.operatorName) || { emoji: '👤' };
+                  const insObj = inspectors.find((i) => i.name === opData.operatorName) || { emoji: '👤' };
                   return (
                     <React.Fragment key={opData.operatorName}>
                       <tr className="bg-blue-50 font-black text-blue-900 border-t-2 border-blue-200">
@@ -1515,9 +1566,9 @@ export const OeeReportPanel: React.FC<OeeReportPanelProps> = ({
               {(() => {
                 const listForFooter =
                   dashViewMode === 'machineOnly'
-                    ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine)
+                    ? getMachineOnlyList(records, dashFilterDate, dashFilterShift, dashFilterOperator, dashFilterMachine, machines)
                     : displayOperators
-                        .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift))
+                        .map((opName) => computeOperatorData(opName, records, dashFilterMachine, dashFilterDate, dashFilterShift, machines))
                         .filter((d) => d.machineRows.length > 0);
 
                 const totPlan = listForFooter.reduce((acc, d) => acc + d.planTime, 0);
@@ -1593,6 +1644,8 @@ interface DashboardViewProps {
   cardBg: string;
   inputBg: string;
   textMuted: string;
+  machines?: MachineOption[];
+  inspectors?: InspectorOption[];
 }
 
 const DashboardView: React.FC<DashboardViewProps> = ({
@@ -1624,6 +1677,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   cardBg,
   inputBg,
   textMuted,
+  machines = MACHINES,
+  inspectors = INSPECTORS,
 }) => {
   const [aiModeStats, setAiModeStats] = useState(false);
   const [aiStatsLoading, setAiStatsLoading] = useState(false);
@@ -1659,7 +1714,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         if (String(y) !== statsFilterYear) return false;
       }
       if (statsFilterDate && !matchesDateFilter(dateStr, statsFilterDate)) return false;
-      if (statsFilterMachine !== 'all' && machineStr !== statsFilterMachine) return false;
+      if (statsFilterMachine !== 'all' && !isSameMachineName(machineStr, statsFilterMachine)) return false;
       return true;
     };
 
@@ -1734,7 +1789,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
     const allOperatorNames = Array.from(
       new Set([
-        ...INSPECTORS.map((i) => i.name),
+        ...inspectors.map((i) => i.name),
         ...filteredSealStats.map((r) => r.operator).filter(Boolean),
         ...filteredOeeStats.map((r: any) => r.operator ?? r['ชื่อผู้บันทึก']).filter(Boolean),
         ...filteredFilmStats.map((fr) => fr.operator).filter(Boolean),
@@ -1757,11 +1812,11 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         oee: filteredOeeStats.filter((r: any) => (r.operator ?? r['ชื่อผู้บันทึก']) === opName).length,
         film: filteredFilmStats.filter((fr) => fr.operator === opName).length,
       })),
-      machines: MACHINES.map((m) => ({
+      machines: machines.map((m) => ({
         name: m.name,
-        seal: filteredSealStats.filter((r) => r.machine === m.name).length,
-        oee: filteredOeeStats.filter((r: any) => (r.machine ?? r['เครื่องจักร']) === m.name).length,
-        film: filteredFilmStats.filter((fr) => fr.machine === m.name).length,
+        seal: filteredSealStats.filter((r) => isSameMachineName(r.machine, m.name)).length,
+        oee: filteredOeeStats.filter((r: any) => isSameMachineName(r.machine ?? r['เครื่องจักร'], m.name)).length,
+        film: filteredFilmStats.filter((fr) => isSameMachineName(fr.machine, m.name)).length,
       })),
       recentDaily: dailyRows.map(([date, counts]) => ({ date, ...counts })),
     });
@@ -1855,7 +1910,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
               >
                 <option value="all">All (ทุกเครื่อง)</option>
-                {MACHINES.map((m) => (
+                {machines.map((m) => (
                   <option key={m.id} value={m.name}>
                     {m.name}
                   </option>
@@ -1956,7 +2011,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
                   {allOperatorNames.map((opName) => {
-                    const ins = INSPECTORS.find((i) => i.name === opName);
+                    const ins = inspectors.find((i) => i.name === opName);
                     const sCnt = filteredSealStats.filter((r) => r.operator === opName).length;
                     const oCnt = filteredOeeStats.filter((r: any) => (r.operator ?? r['ชื่อผู้บันทึก']) === opName).length;
                     const fCnt = filteredFilmStats.filter((fr) => fr.operator === opName).length;
@@ -1990,7 +2045,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
           <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
             <div className="px-4 py-3 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-center justify-between">
               <h4 className="text-xs sm:text-sm font-black font-display">⚙️ สถิติการบันทึกข้อมูลแยกตามเครื่องจักร</h4>
-              <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded-md font-bold">{MACHINES.length} เครื่อง</span>
+              <span className="text-[10px] font-mono bg-white/20 px-2 py-0.5 rounded-md font-bold">{machines.length} เครื่อง</span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -2005,10 +2060,10 @@ const DashboardView: React.FC<DashboardViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
-                  {MACHINES.map((m) => {
-                    const mSeal = filteredSealStats.filter((r) => r.machine === m.name);
-                    const mOee = filteredOeeStats.filter((r: any) => (r.machine ?? r['เครื่องจักร']) === m.name);
-                    const mFilm = filteredFilmStats.filter((fr) => fr.machine === m.name);
+                  {machines.map((m) => {
+                    const mSeal = filteredSealStats.filter((r) => isSameMachineName(r.machine, m.name));
+                    const mOee = filteredOeeStats.filter((r: any) => isSameMachineName(r.machine ?? r['เครื่องจักร'], m.name));
+                    const mFilm = filteredFilmStats.filter((fr) => isSameMachineName(fr.machine, m.name));
                     const tot = mSeal.length + mOee.length + mFilm.length;
                     const latestSeal = mSeal[0];
                     return (
@@ -2145,6 +2200,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             cardBg={cardBg}
             inputBg={inputBg}
             textMuted={textMuted}
+            machines={machines}
           />
         )}
         {dashSubTab === 'overall' && (
@@ -2162,6 +2218,8 @@ const DashboardView: React.FC<DashboardViewProps> = ({
             setDashViewMode={setDashViewMode}
             showToast={showToast}
             cardBg={cardBg}
+            machines={machines}
+            inspectors={inspectors}
           />
         )}
       </div>

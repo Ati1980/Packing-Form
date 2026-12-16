@@ -4,10 +4,12 @@ import {
   Camera,
   ClipboardEdit,
   Clock,
+  CloudUpload,
   Factory,
   FileSpreadsheet,
   History,
   ImagePlus,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
@@ -19,7 +21,10 @@ import { Modern24HTimeInput, isValid24HTime, normalize24HOnBlur } from './Modern
 import DeletePinModal from './DeletePinModal';
 import {
   MACHINES,
+  MachineOption,
+  isSameMachineName,
   INSPECTORS,
+  InspectorOption,
   FILTER_YEARS,
   pad,
   getDefaultShiftTypeByDate,
@@ -44,6 +49,16 @@ export interface FilmRollViewProps {
   onPreviewPhoto: (photo: { url: string; title: string } | null) => void;
   cardBg: string;
   inputBg: string;
+  machines?: MachineOption[];
+  defaultMachineId?: number;
+  onRefreshFromSheet?: () => Promise<void> | void;
+  onBackupAndMigrateToSheet?: () => Promise<void> | void;
+  isSyncingSheet?: boolean;
+  isBackingUpSheet?: boolean;
+  backupProgressText?: string;
+  targetSheetName?: string;
+  sheetSubtitle?: string;
+  inspectors?: InspectorOption[];
 }
 
 const FilmRollView: React.FC<FilmRollViewProps> = ({
@@ -56,8 +71,18 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
   onPreviewPhoto,
   cardBg,
   inputBg,
+  machines = MACHINES,
+  defaultMachineId,
+  onRefreshFromSheet,
+  onBackupAndMigrateToSheet,
+  isSyncingSheet = false,
+  isBackingUpSheet = false,
+  backupProgressText,
+  targetSheetName,
+  sheetSubtitle,
+  inspectors = INSPECTORS,
 }) => {
-  const [filmMachine, setFilmMachine] = useState<number>(1);
+  const [filmMachine, setFilmMachine] = useState<number>(() => defaultMachineId ?? machines[0]?.id ?? 1);
   const [filmOperator, setFilmOperator] = useState<string>(defaultOperator || '');
   const [filmShift, setFilmShift] = useState<string>('A');
   const [filmShiftType, setFilmShiftType] = useState<'8h' | '12h'>(() => getDefaultShiftTypeByDate());
@@ -161,7 +186,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
     ) {
       return false;
     }
-    if (filmHistFilterMachine !== 'all' && fr.machine !== filmHistFilterMachine) return false;
+    if (filmHistFilterMachine !== 'all' && !isSameMachineName(fr.machine, filmHistFilterMachine)) return false;
     if (filmHistFilterShift !== 'all' && fr.shift !== filmHistFilterShift) return false;
     if (filmHistFilterSupplier !== 'all' && fr.supplier !== filmHistFilterSupplier) return false;
     if (filmHistFilterOperator !== 'all' && fr.operator !== filmHistFilterOperator) return false;
@@ -238,7 +263,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
               className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
             >
               <option value="all">All (ทุกเครื่อง)</option>
-              {MACHINES.map((m) => (
+              {machines.map((m) => (
                 <option key={m.id} value={m.name}>
                   {m.name}
                 </option>
@@ -278,7 +303,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
               className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
             >
               <option value="all">All (ทุกคน)</option>
-              {INSPECTORS.map((ins) => (
+              {inspectors.map((ins) => (
                 <option key={ins.name} value={ins.name}>
                   {ins.emoji} {ins.name}
                 </option>
@@ -346,7 +371,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
         <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
           <div className="px-4 py-3 bg-gradient-to-r from-purple-700 via-purple-600 to-indigo-700 text-white flex items-center justify-between">
             <h4 className="text-xs sm:text-sm font-black font-display">⚙️ สรุปจำนวนเปลี่ยนม้วนฟิล์มแยกตามเครื่องจักร</h4>
-            <span className="text-[11px] font-mono bg-white/20 px-2.5 py-0.5 rounded-lg font-bold">{MACHINES.length} เครื่อง</span>
+            <span className="text-[11px] font-mono bg-white/20 px-2.5 py-0.5 rounded-lg font-bold">{machines.length} เครื่อง</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
@@ -364,8 +389,8 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
-                {MACHINES.map((m) => {
-                  const mRows = filteredFilmDash.filter((fr) => fr.machine === m.name);
+                {machines.map((m) => {
+                  const mRows = filteredFilmDash.filter((fr) => isSameMachineName(fr.machine, m.name));
                   const latest = mRows[0];
                   return (
                     <tr key={m.id} className="hover:bg-purple-50/40 even:bg-slate-50/60">
@@ -420,7 +445,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
-                {INSPECTORS.map((ins) => {
+                {inspectors.map((ins) => {
                   const opRows = filteredFilmDash.filter((fr) => fr.operator === ins.name);
                   const latest = opRows[0];
                   return (
@@ -768,17 +793,54 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                   <label className="text-xs font-bold text-slate-700 block mb-1.5 flex items-center gap-1.5">
                     <Factory className="w-4 h-4 text-blue-600" /> เลือกเครื่อง (Machine)
                   </label>
-                  <select
-                    value={filmMachine}
-                    onChange={(e) => setFilmMachine(Number(e.target.value))}
-                    className={`w-full border rounded-xl py-2.5 px-3 text-sm font-bold transition-all ${inputBg}`}
-                  >
-                    {MACHINES.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                  </select>
+                  {machines.length === 1 ? (
+                    <div className="grid grid-cols-1 gap-2">
+                      {machines.map((m) => {
+                        const isSelected = filmMachine === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => setFilmMachine(m.id)}
+                            style={
+                              isSelected
+                                ? {
+                                    borderColor: m.color,
+                                    color: m.color,
+                                    backgroundColor: `${m.color}18`,
+                                    boxShadow: `0 0 0 2px ${m.color}38, 0 6px 14px -4px ${m.color}55`,
+                                  }
+                                : undefined
+                            }
+                            className={`relative overflow-hidden py-2.5 px-4 rounded-2xl font-bold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 border active:scale-95 ${
+                              isSelected
+                                ? 'scale-[1.01]'
+                                : 'bg-slate-50/90 border-slate-200/80 text-slate-700 hover:bg-white hover:border-slate-300'
+                            }`}
+                          >
+                            <span
+                              className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-all"
+                              style={{ backgroundColor: m.color }}
+                            ></span>
+                            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: m.color }}></span>
+                            <span className="font-display">{m.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <select
+                      value={filmMachine}
+                      onChange={(e) => setFilmMachine(Number(e.target.value))}
+                      className={`w-full border rounded-xl py-2.5 px-3 text-sm font-bold transition-all ${inputBg}`}
+                    >
+                      {machines.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className="text-xs font-bold text-slate-700 block mb-1.5 flex items-center gap-1.5">
@@ -791,7 +853,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                     className={`w-full border rounded-xl py-2.5 px-3 text-sm font-bold transition-all ${inputBg}`}
                   >
                     <option value="">-- เลือกผู้บันทึก --</option>
-                    {INSPECTORS.map((ins) => (
+                    {inspectors.map((ins) => (
                       <option key={ins.name} value={ins.name}>
                         {ins.emoji} {ins.name}
                       </option>
@@ -1031,7 +1093,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                     const formattedDate = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}`;
                     const docId = `film_${Date.now()}`;
 
-                    const mObj = MACHINES.find((m) => m.id === filmMachine) || MACHINES[0];
+                    const mObj = machines.find((m) => m.id === filmMachine) || machines[0];
                     const newFilmRec = {
                       id: docId,
                       _docId: docId,
@@ -1049,7 +1111,8 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                     };
                     setFilmRecords((prev) => {
                       const next = [newFilmRec, ...prev.filter((r) => String(r?.id) !== docId)];
-                      LocalCache.setLocalFilmRollRecords(next);
+                      const cachedAll = LocalCache.getLocalFilmRollRecords().filter((r: any) => String(r?.id) !== docId);
+                      LocalCache.setLocalFilmRollRecords([newFilmRec, ...cachedAll]);
                       return next;
                     });
                     setFilmTagPhoto(null);
@@ -1060,25 +1123,35 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                       if (res?.savedRecord) {
                         setFilmRecords((prev) => {
                           const next = prev.map((r) => (String(r?.id) === docId ? res.savedRecord : r));
-                          LocalCache.setLocalFilmRollRecords(next);
+                          const cachedAll = LocalCache.getLocalFilmRollRecords().filter((r: any) => String(r?.id) !== docId);
+                          LocalCache.setLocalFilmRollRecords([res.savedRecord, ...cachedAll]);
                           return next;
                         });
                       }
-                      if (res?.syncedToFirebase) {
+                      const sheetLabel = res?.targetSheet || targetSheetName || 'FilmRoll_logs';
+                      if (res?.syncedToSheet && res?.syncedToFirebase) {
+                        showToast(
+                          res.driveUrl
+                            ? `อัปโหลดรูปเข้า Google Drive + บันทึก ${sheetLabel} & Firebase สำเร็จ ✔`
+                            : `บันทึกม้วนฟิล์มลง ${sheetLabel} & Firebase สำเร็จ ✔`
+                        );
+                      } else if (res?.syncedToSheet) {
+                        showToast(`อัปโหลดรูปเข้า Drive และบันทึกลงชีต ${sheetLabel} สำเร็จ ✔`);
+                      } else if (res?.syncedToFirebase) {
                         showToast('บันทึกตรวจสอบม้วนฟิล์มลง Firebase สำเร็จ ✔');
                       } else {
-                        showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+                        showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
                       }
                     } catch (err) {
-                      console.warn('Failed to save film roll record to Firebase:', err);
-                      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+                      console.warn('Failed to save film roll record:', err);
+                      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
                     } finally {
                       setIsSavingFilm(false);
                     }
                   }}
                   className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98] disabled:opacity-60"
                 >
-                  <Save className="w-4 h-4" /> {isSavingFilm ? 'กำลังบันทึกลง Firebase...' : 'บันทึกตรวจสอบม้วนฟิล์ม'}
+                  <Save className="w-4 h-4" /> {isSavingFilm ? 'กำลังอัปโหลดรูปเข้า Drive และบันทึก...' : 'บันทึกตรวจสอบม้วนฟิล์ม'}
                 </button>
               </div>
             </div>
@@ -1105,9 +1178,36 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                   </svg>
                   <span>ประวัติบันทึกม้วนฟิล์ม (Film Roll Inspection History)</span>
                 </h3>
-                <p className="text-xs text-slate-500">รายการประวัติการตรวจสอบ Lot ม้วนฟิล์ม ความหนา ความกว้าง และผลการตรวจ</p>
+                <p className="text-xs text-slate-500">
+                  {sheetSubtitle || 'รายการประวัติการตรวจสอบม้วนฟิล์ม และลิงก์รูปป้าย Tag จาก Google Drive'}
+                </p>
               </div>
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                {onRefreshFromSheet && (
+                  <button
+                    type="button"
+                    onClick={() => void onRefreshFromSheet()}
+                    disabled={isSyncingSheet}
+                    className="px-3.5 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSheet ? 'animate-spin' : ''}`} />
+                    {isSyncingSheet ? 'กำลังดึงจาก Sheet...' : 'ดึงประวัติจาก Sheet'}
+                  </button>
+                )}
+                {onBackupAndMigrateToSheet && (
+                  <button
+                    type="button"
+                    onClick={() => void onBackupAndMigrateToSheet()}
+                    disabled={isBackingUpSheet}
+                    title={`อัปโหลดรูปเข้า Google Drive + สำรองลงชีต ${targetSheetName || ''} และลดขนาดใน Firebase`}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-sm disabled:opacity-60"
+                  >
+                    <CloudUpload className={`w-3.5 h-3.5 ${isBackingUpSheet ? 'animate-pulse' : ''}`} />
+                    {isBackingUpSheet
+                      ? (backupProgressText || 'กำลังย้ายรูปเข้า Drive...')
+                      : 'ย้ายรูปไป Drive + สำรอง Sheet'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleExportFilmExcel}
@@ -1173,7 +1273,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                   className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
                 >
                   <option value="all">All (ทุกเครื่อง)</option>
-                  {MACHINES.map((m) => (
+                  {machines.map((m) => (
                     <option key={m.id} value={m.name}>
                       {m.name}
                     </option>
@@ -1213,7 +1313,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                   className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
                 >
                   <option value="all">All (ทุกคน)</option>
-                  {INSPECTORS.map((ins) => (
+                  {inspectors.map((ins) => (
                     <option key={ins.name} value={ins.name}>
                       {ins.emoji} {ins.name}
                     </option>
@@ -1280,7 +1380,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
                       </thead>
                       <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
                         {filteredFilmRecs.slice(0, filmVisibleCount).map((fr, idx) => {
-                          const m = MACHINES.find((item) => item.name === fr.machine);
+                          const m = machines.find((item) => isSameMachineName(item.name, fr.machine));
                           return (
                             <tr key={fr.id || `film-${idx}`} className="hover:bg-purple-50/50 even:bg-slate-50/60 transition-colors">
                               <td className="py-2 px-3 border-r border-slate-200 whitespace-nowrap">
@@ -1420,7 +1520,10 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
             const next = prev.filter(
               (rec) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
             );
-            LocalCache.setLocalFilmRollRecords(next);
+            const cachedRemaining = LocalCache.getLocalFilmRollRecords().filter(
+              (rec: any) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
+            );
+            LocalCache.setLocalFilmRollRecords(cachedRemaining);
             return next;
           });
           const db = await loadDatabaseService();

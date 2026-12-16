@@ -12,11 +12,13 @@ import {
   FileSpreadsheet,
   Gauge,
   History,
+  RefreshCw,
   Save,
   ShieldCheck,
   Sparkles,
   Trash2,
   TrendingUp,
+  UploadCloud,
   UserCheck,
 } from 'lucide-react';
 import { DailyEventRecord, InspectionRecord } from '../types';
@@ -29,7 +31,12 @@ import {
 } from './OeeShiftIndicator';
 import {
   MACHINES,
+  MachineOption,
+  getMachineShortLabel,
+  isDemerMachineName,
+  isSameMachineName,
   INSPECTORS,
+  InspectorOption,
   FILTER_YEARS,
   parseFormattedNumber,
   formatNumberInput,
@@ -69,6 +76,7 @@ const toYMD = (val?: string): string => {
 
 const extractPacking1KgMachineNo = (machineName?: string): number | null => {
   if (!machineName) return null;
+  if (isDemerMachineName(machineName)) return null;
   const m = String(machineName).match(/เครื่องบรรจุ\s*1\s*kg\s*(?:no\.?\s*)?(\d+)/i);
   if (!m) return null;
   const n = parseInt(m[1], 10);
@@ -118,8 +126,16 @@ export interface OeeViewProps {
   setDashViewMode: React.Dispatch<React.SetStateAction<'operator' | 'machineOnly' | 'operatorOnly'>>;
   showToast: (msg: string) => void;
   onSavedSuccess: (msg: string) => void;
+  onRefreshFromSheet?: () => Promise<void> | void;
+  onBackupToSheet?: () => Promise<void> | void;
+  isSyncingSheet?: boolean;
+  isBackingUpSheet?: boolean;
+  sheetSubtitle?: string;
+  targetSheetName?: string;
   cardBg: string;
   inputBg: string;
+  machines?: MachineOption[];
+  inspectors?: InspectorOption[];
 }
 
 const OeeView: React.FC<OeeViewProps> = ({
@@ -151,8 +167,16 @@ const OeeView: React.FC<OeeViewProps> = ({
   setDashViewMode,
   showToast,
   onSavedSuccess,
+  onRefreshFromSheet,
+  onBackupToSheet,
+  isSyncingSheet = false,
+  isBackingUpSheet = false,
+  sheetSubtitle,
+  targetSheetName,
   cardBg,
   inputBg,
+  machines = MACHINES,
+  inspectors = INSPECTORS,
 }) => {
   const [speed, setSpeed] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -198,6 +222,9 @@ const OeeView: React.FC<OeeViewProps> = ({
     return set;
   }, [localConsumedEventIds, records]);
 
+  const activeMachineObjForEvents = machines.find((m) => m.id === selectedMachine);
+  const activeMachineNameForEvents = activeMachineObjForEvents?.name || '';
+
   const matchingUnconsumedEvents = useMemo(() => {
     const targetDateYmd = toYMD(reportDate);
     const targetShift = String(shift || 'A').trim();
@@ -225,8 +252,13 @@ const OeeView: React.FC<OeeViewProps> = ({
         if (evDate !== targetDateYmd) return false;
         if (String(ev.shift || 'A').trim() !== targetShift) return false;
 
-        const evMachineNo = extractPacking1KgMachineNo(ev.machine);
-        if (evMachineNo !== null && evMachineNo !== selectedMachine) return false;
+        if (isDemerMachineName(activeMachineNameForEvents)) {
+          if (!isDemerMachineName(ev.machine)) return false;
+        } else {
+          if (isDemerMachineName(ev.machine)) return false;
+          const evMachineNo = extractPacking1KgMachineNo(ev.machine);
+          if (evMachineNo !== null && evMachineNo !== selectedMachine) return false;
+        }
 
         const detailTrim = String(ev.detail || '').trim();
         const timeSpan = `${ev.startTime || '--:--'}-${ev.endTime || '--:--'}`;
@@ -239,7 +271,7 @@ const OeeView: React.FC<OeeViewProps> = ({
         return true;
       })
       .sort((a, b) => String(a.startTime || '').localeCompare(String(b.startTime || '')));
-  }, [dailyEvents, consumedEventIdSet, records, reportDate, shift, selectedMachine]);
+  }, [dailyEvents, consumedEventIdSet, records, reportDate, shift, selectedMachine, activeMachineNameForEvents]);
 
   const autoEventsNotesText = useMemo(
     () => formatDailyEventsForOeeNotes(matchingUnconsumedEvents),
@@ -447,7 +479,7 @@ const OeeView: React.FC<OeeViewProps> = ({
       showToast('กรุณากรอกข้อมูล OEE ให้ครบทุกหัวข้อ (ยกเว้นหมายเหตุ)');
       return;
     }
-    const m = MACHINES.find((item) => item.id === selectedMachine)!;
+    const m = machines.find((item) => item.id === selectedMachine) || machines[0];
     const usedEventIds =
       notes.trim().length > 0
         ? Array.from(
@@ -507,16 +539,19 @@ const OeeView: React.FC<OeeViewProps> = ({
       linkedEventIds: usedEventIds,
     };
 
-    const updated = [newRec, ...records];
-    setRecords(updated);
-    LocalCache.setLocalRecords(updated);
+    setRecords((prev) => [newRec, ...prev]);
+    LocalCache.setLocalRecords([
+      newRec,
+      ...LocalCache.getLocalRecords().filter((r) => String(r.id) !== String(newRec.id)),
+    ]);
     if (usedEventIds.length > 0) {
       const nextConsumed = LocalCache.addConsumedOeeEventIds(usedEventIds);
       setLocalConsumedEventIds(nextConsumed);
     }
 
+    const resolvedTargetSheet = targetSheetName || (isDemerMachineName(m.name) ? 'OEE_logs_demer' : 'OEE_logs_1KG');
     onSavedSuccess(
-      `บันทึกข้อมูล OEE ของ ${m.name} ลง Firebase (Real-time) เรียบร้อยแล้ว และกำลังส่งเข้า Google Sheet อัตโนมัติใน ~5–10 วินาที`
+      `บันทึกข้อมูล OEE ของ ${m.name} เรียบร้อยแล้ว และกำลังส่งเข้า Google Sheet ชีต "${resolvedTargetSheet}" อัตโนมัติ`
     );
 
     setTargetKg('');
@@ -535,10 +570,14 @@ const OeeView: React.FC<OeeViewProps> = ({
 
     try {
       const db = await loadDatabaseService();
-      await db.submitRecord(newRec);
-      showToast('บันทึกข้อมูล OEE ลง Firebase สำเร็จ (ซิงค์เข้า Sheet ~5 วินาที) ✔');
+      const saveRes = await db.submitRecord(newRec);
+      if (saveRes.primary === 'sheet') {
+        showToast(`ส่งข้อมูล OEE เข้า Google Sheet ชีต ${saveRes.targetSheet} แล้ว ✔`);
+      } else {
+        showToast(`บันทึกข้อมูล OEE สำเร็จ (ซิงค์เข้าชีต ${saveRes.targetSheet} อัตโนมัติ) ✔`);
+      }
     } catch {
-      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+      showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
     }
   };
 
@@ -584,9 +623,10 @@ const OeeView: React.FC<OeeViewProps> = ({
     );
   });
 
+  const defaultFallbackMachine = machines[0]?.name || 'เครื่องบรรจุ 1Kg No.1';
   const oeeList = allOeeRecords.filter((item) => {
     const r = item as any;
-    const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
+    const machineName = r.machine ?? r['เครื่องจักร'] ?? defaultFallbackMachine;
     const shiftVal = r.shift ?? 'A';
     const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
     const reportDateVal = r.reportDate ?? r['ข้อมูลวันที่'] ?? r.datetime ?? '';
@@ -596,7 +636,7 @@ const OeeView: React.FC<OeeViewProps> = ({
       if (String(y) !== oeeFilterYear) return false;
     }
     if (oeeFilterDate && !matchesDateFilter(reportDateVal, oeeFilterDate)) return false;
-    if (oeeFilterMachine !== 'all' && machineName !== oeeFilterMachine) return false;
+    if (oeeFilterMachine !== 'all' && !isSameMachineName(machineName, oeeFilterMachine)) return false;
     if (oeeFilterShift !== 'all' && shiftVal !== oeeFilterShift) return false;
     if (oeeFilterOperator !== 'all' && operatorVal !== oeeFilterOperator) return false;
     return true;
@@ -614,7 +654,7 @@ const OeeView: React.FC<OeeViewProps> = ({
   const goodKgNum = parseFormattedNumber(goodKg) || 0;
   const qualLive = actKgNum > 0 ? Math.min(100, Math.max(0, (goodKgNum / actKgNum) * 100)) : 0;
 
-  const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
+  const activeMachineObj = machines.find((m) => m.id === selectedMachine) || machines[0];
   const [shiftClockNow, setShiftClockNow] = useState<Date>(() => new Date());
   useEffect(() => {
     const timer = setInterval(() => setShiftClockNow(new Date()), 20000);
@@ -631,8 +671,9 @@ const OeeView: React.FC<OeeViewProps> = ({
         targetDate: activeDateYMD,
         durationMode: shiftType,
         now: shiftClockNow,
+        machines,
       }),
-    [allOeeRecords, activeMachineObj.name, activeDateYMD, shiftType, shiftClockNow]
+    [allOeeRecords, activeMachineObj.name, activeDateYMD, shiftType, shiftClockNow, machines]
   );
 
   const activeShiftSlot =
@@ -673,7 +714,7 @@ const OeeView: React.FC<OeeViewProps> = ({
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-white animate-pulse"></span>
               <span className="font-bold text-xs sm:text-sm tracking-wide font-display">
-                เครื่องบรรจุ 1Kg • No.{activeMachineObj.id}
+                เครื่องบรรจุ 1Kg • {getMachineShortLabel(activeMachineObj)}
               </span>
             </div>
             <span className="h-4 w-px bg-white/35"></span>
@@ -707,8 +748,8 @@ const OeeView: React.FC<OeeViewProps> = ({
             </div>
             <span className="text-[11px] sm:text-xs font-black font-display truncate">
               {isActiveShiftRecorded && activeShiftSlot?.latestRecord
-                ? `กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) No.${activeMachineObj.id} บันทึกแล้ว • OEE ${activeShiftSlot.avgOeePct?.toFixed(1)}% (${activeShiftSlot.latestRecord.operator || '-'})`
-                : `เตือนบันทึก OEE • กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) No.${activeMachineObj.id} (${formatYMDToDMY(activeDateYMD)}) ยังไม่บันทึก!`}
+                ? `กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) ${getMachineShortLabel(activeMachineObj)} บันทึกแล้ว • OEE ${activeShiftSlot.avgOeePct?.toFixed(1)}% (${activeShiftSlot.latestRecord.operator || '-'})`
+                : `เตือนบันทึก OEE • กะ ${shift} (${shiftType === '12h' ? '12 ชม.' : '8 ชม.'}) ${getMachineShortLabel(activeMachineObj)} (${formatYMDToDMY(activeDateYMD)}) ยังไม่บันทึก!`}
             </span>
           </div>
 
@@ -739,6 +780,7 @@ const OeeView: React.FC<OeeViewProps> = ({
           if (oeeSubTab !== 'form') setOeeSubTab('form');
         }}
         cardBg={cardBg}
+        machines={machines}
       />
 
       {/* View Switcher Tabs */}
@@ -821,6 +863,8 @@ const OeeView: React.FC<OeeViewProps> = ({
               setDashViewMode={setDashViewMode}
               showToast={showToast}
               cardBg={cardBg}
+              machines={machines}
+              inspectors={inspectors}
             />
           </Suspense>
         )}
@@ -832,17 +876,54 @@ const OeeView: React.FC<OeeViewProps> = ({
                 <label className="text-xs font-black text-slate-700 block mb-1.5 flex items-center gap-1.5">
                   <Factory className="w-4 h-4 text-blue-600" /> เลือกเครื่องจักร (Machine)
                 </label>
-                <select
-                  value={selectedMachine}
-                  onChange={(e) => setSelectedMachine(Number(e.target.value))}
-                  className={`w-full border rounded-xl py-3 px-3 text-sm font-black ${inputBg}`}
-                >
-                  {MACHINES.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                {machines.length === 1 ? (
+                  <div className="grid grid-cols-1 gap-2">
+                    {machines.map((m) => {
+                      const isSelected = selectedMachine === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedMachine(m.id)}
+                          style={
+                            isSelected
+                              ? {
+                                  borderColor: m.color,
+                                  color: m.color,
+                                  backgroundColor: `${m.color}18`,
+                                  boxShadow: `0 0 0 2px ${m.color}38, 0 6px 14px -4px ${m.color}55`,
+                                }
+                              : undefined
+                          }
+                          className={`relative overflow-hidden py-3 px-4 rounded-2xl font-black text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 border active:scale-95 ${
+                            isSelected
+                              ? 'scale-[1.01]'
+                              : 'bg-slate-50/90 border-slate-200/80 text-slate-700 hover:bg-white hover:border-slate-300'
+                          }`}
+                        >
+                          <span
+                            className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-all"
+                            style={{ backgroundColor: m.color }}
+                          ></span>
+                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: m.color }}></span>
+                          <span className="font-display">{m.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <select
+                    value={selectedMachine}
+                    onChange={(e) => setSelectedMachine(Number(e.target.value))}
+                    className={`w-full border rounded-xl py-3 px-3 text-sm font-black ${inputBg}`}
+                  >
+                    {machines.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
               </div>
               <div>
                 <label className="text-xs font-black text-slate-700 block mb-1.5 flex items-center gap-1.5">
@@ -914,7 +995,7 @@ const OeeView: React.FC<OeeViewProps> = ({
                 className={`w-full border rounded-xl py-3 px-3 text-sm font-black ${inputBg}`}
               >
                 <option value="">-- เลือกผู้บันทึก --</option>
-                {INSPECTORS.map((ins) => (
+                {inspectors.map((ins) => (
                   <option key={ins.name} value={ins.name}>
                     {ins.emoji} {ins.name}
                   </option>
@@ -1342,9 +1423,33 @@ const OeeView: React.FC<OeeViewProps> = ({
                   <TrendingUp className="w-5 h-5 text-emerald-600" />
                   <span>ประวัติบันทึก OEE (Production & Performance Records)</span>
                 </h3>
-                <p className="text-xs text-slate-500">รายการประวัติการบันทึก OEE เป้าหมาย ผลผลิต ของดี ของเสีย และเวลาหยุดเครื่อง</p>
+                <p className="text-xs text-slate-500">
+                  {sheetSubtitle || 'รายการประวัติการบันทึก OEE เป้าหมาย ผลผลิต ของดี ของเสีย และเวลาหยุดเครื่อง'}
+                </p>
               </div>
               <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                {onRefreshFromSheet && (
+                  <button
+                    type="button"
+                    disabled={isSyncingSheet}
+                    onClick={() => void onRefreshFromSheet()}
+                    className="px-3.5 py-2 rounded-xl bg-blue-500/15 border border-blue-500/35 text-blue-800 text-xs font-black flex items-center gap-2 hover:bg-blue-500/25 disabled:opacity-60 transition shadow-sm"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingSheet ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingSheet ? 'กำลังดึงจาก Sheet...' : 'ดึงประวัติจาก Sheet'}</span>
+                  </button>
+                )}
+                {onBackupToSheet && (
+                  <button
+                    type="button"
+                    disabled={isBackingUpSheet}
+                    onClick={() => void onBackupToSheet()}
+                    className="px-3.5 py-2 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-indigo-800 text-xs font-black flex items-center gap-2 hover:bg-indigo-500/25 disabled:opacity-60 transition shadow-sm"
+                  >
+                    <UploadCloud className={`w-3.5 h-3.5 ${isBackingUpSheet ? 'animate-bounce' : ''}`} />
+                    <span>{isBackingUpSheet ? 'กำลังสำรองลง Sheet...' : 'สำรองลง Sheet'}</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleExportExcel}
@@ -1408,7 +1513,7 @@ const OeeView: React.FC<OeeViewProps> = ({
                   className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
                 >
                   <option value="all">All (ทุกเครื่อง)</option>
-                  {MACHINES.map((m) => (
+                  {machines.map((m) => (
                     <option key={m.id} value={m.name}>
                       {m.name}
                     </option>
@@ -1436,7 +1541,7 @@ const OeeView: React.FC<OeeViewProps> = ({
                   className="w-full text-xs font-bold border rounded-xl p-2 bg-white text-slate-900"
                 >
                   <option value="all">All (ทุกคน)</option>
-                  {INSPECTORS.map((ins) => (
+                  {inspectors.map((ins) => (
                     <option key={ins.name} value={ins.name}>
                       {ins.emoji} {ins.name}
                     </option>
@@ -1505,8 +1610,8 @@ const OeeView: React.FC<OeeViewProps> = ({
                       <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
                         {oeeList.slice(0, oeeVisibleCount).map((item, idx) => {
                           const r = item as any;
-                          const machineName = r.machine ?? r['เครื่องจักร'] ?? 'เครื่องบรรจุ 1Kg No.1';
-                          const m = MACHINES.find((it) => it.name === machineName) || { color: '#3b82f6', name: machineName };
+                          const machineName = r.machine ?? r['เครื่องจักร'] ?? defaultFallbackMachine;
+                          const m = machines.find((it) => isSameMachineName(it.name, machineName)) || { color: machines[0]?.color || '#3b82f6', name: machineName };
                           const shiftVal = r.shift ?? 'A';
                           const shiftTypeVal = r.shiftType ?? r['shift duration type'] ?? '8h';
                           const operatorVal = r.operator ?? r['ชื่อผู้บันทึก'] ?? '-';
@@ -1613,13 +1718,16 @@ const OeeView: React.FC<OeeViewProps> = ({
           if (!pendingDeleteOee) return;
           const target = pendingDeleteOee;
           const targetDocId = String(target._docId || target.id);
-          setRecords((prev) => {
-            const next = prev.filter(
+          setRecords((prev) =>
+            prev.filter(
               (rec) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
-            );
-            LocalCache.setLocalRecords(next);
-            return next;
-          });
+            )
+          );
+          LocalCache.setLocalRecords(
+            LocalCache.getLocalRecords().filter(
+              (rec) => String(rec.id) !== String(target.id) && String(rec._docId || rec.id) !== targetDocId
+            )
+          );
           const db = await loadDatabaseService();
           await db.deleteOeeRecord(target);
           showToast('ลบรายการ OEE แล้ว ✔');

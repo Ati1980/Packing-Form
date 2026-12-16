@@ -1,16 +1,21 @@
 export const TPM_QUARTERLY_APPS_SCRIPT = `/**
- * Smart Packing Pro — TPM_Logs Quarterly Archive & Auto-Router
- * แยกชีต 4 ไตรมาส/ปี: Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec ของทุกปี
- * ชื่อชีตมาตรฐาน: TPM_Logs_YYYY_Jan-Mar, TPM_Logs_YYYY_Apr-Jun, TPM_Logs_YYYY_Jul-Sep, TPM_Logs_YYYY_Oct-Dec
+ * Smart Packing Pro — TPM_Logs Quarterly Archive, Demer Router & Teams Alert
+ * - ไลน์ 1 Kg: แยกชีต 4 ไตรมาส/ปี (TPM_Logs_YYYY_Jan-Mar .. Oct-Dec) หรือ TPM_Logs ตามปกติ
+ * - ไลน์ Demer: บันทึกและดึงข้อมูลจากชีตเฉพาะ "TPM_Log Demer" (สร้างชีตอัตโนมัติหากยังไม่มี)
  */
 
+var SHEET_ID = '1tZ1hkPBVpSQ_ffab0j940IU20GUAj5zIv--eREu5V9Y';
 var SOURCE_SHEET_NAME = 'TPM_Logs';
+var DEMER_SHEET_NAME = 'TPM_Log Demer';
+var TEAMS_WEBHOOK_URL = ''; // ใส่ Teams Webhook URL เดิมของคุณที่นี่หากต้องการแจ้งเตือนเมื่อ Fail
+
 var QUARTERS = ['Jan-Mar', 'Apr-Jun', 'Jul-Sep', 'Oct-Dec'];
 var QUARTER_COLORS = {
   'Jan-Mar': '#2563eb',
   'Apr-Jun': '#059669',
   'Jul-Sep': '#d97706',
-  'Oct-Dec': '#7c3aed'
+  'Oct-Dec': '#7c3aed',
+  'Demer': '#0284c7'
 };
 
 var DEFAULT_HEADERS = [
@@ -26,15 +31,48 @@ var DEFAULT_HEADERS = [
   'รอย Seal ถุงน้ำตาล (กลาง)', 'รอย Seal ถุงน้ำตาล (ล่าง)', 'ตำแหน่งรูเข็ม', 'หมายเหตุ'
 ];
 
+function isDemerMachine_(machineName) {
+  return /demer/i.test(String(machineName || '').trim());
+}
+
+function isMachine1or2_(machineName) {
+  var name = String(machineName || '');
+  if (isDemerMachine_(name)) return false;
+  return /No\\.\\s*1\\b/.test(name) || /No\\.\\s*2\\b/.test(name);
+}
+
+function getSpreadsheet_(ssOpt) {
+  if (ssOpt) return ssOpt;
+  try {
+    var active = SpreadsheetApp.getActiveSpreadsheet();
+    if (active) return active;
+  } catch (e) {}
+  return SpreadsheetApp.openById(SHEET_ID);
+}
+
+function safeAlert_(msg) {
+  try {
+    SpreadsheetApp.getUi().alert(msg);
+  } catch (e) {
+    Logger.log(msg);
+  }
+}
+
 function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('📦 TPM Quarterly Archive')
-    .addItem('1. สร้างชีต 4 ไตรมาสของปีปัจจุบัน', 'createCurrentYearQuarterlySheets')
-    .addItem('2. สร้างชีต 4 ไตรมาสของปีถัดไป', 'createNextYearQuarterlySheets')
-    .addSeparator()
-    .addItem('3. ย้ายข้อมูล TPM_Logs แยกชีตไตรมาส (Archive)', 'archiveTPMLogsQuarterly')
-    .addItem('4. ตั้งเวลาอัตโนมัติ (รันทุกไตรมาส)', 'setupQuarterlyTriggers')
-    .addToUi();
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('📦 TPM Quarterly Archive')
+      .addItem('1. สร้างชีต 4 ไตรมาสของปีปัจจุบัน', 'createCurrentYearQuarterlySheets')
+      .addItem('2. สร้างชีต 4 ไตรมาสของปีถัดไป', 'createNextYearQuarterlySheets')
+      .addItem('3. สร้างชีต TPM_Log Demer', 'createDemerSheet')
+      .addSeparator()
+      .addItem('4. ย้ายข้อมูล TPM_Logs แยกชีตไตรมาส (Archive)', 'archiveTPMLogsQuarterly')
+      .addItem('5. ตั้งเวลาอัตโนมัติ (รันทุกไตรมาส)', 'setupQuarterlyTriggers')
+      .addToUi();
+  } catch (e) {
+    // ไม่สามารถเรียก getUi() เมื่อรันจากหน้า Editor หรือ Standalone Script
+    Logger.log('onOpen skipped UI menu: ' + e);
+  }
 }
 
 function getQuarterLabel_(month0to11) {
@@ -53,7 +91,7 @@ function getSourceHeaders_(ss) {
   return DEFAULT_HEADERS;
 }
 
-function ensureQuarterSheet_(ss, sheetName, headers, quarterLabel) {
+function ensureTargetSheet_(ss, sheetName, headers, colorKey) {
   var sheet = ss.getSheetByName(sheetName);
   if (!sheet) {
     sheet = ss.insertSheet(sheetName);
@@ -63,8 +101,8 @@ function ensureQuarterSheet_(ss, sheetName, headers, quarterLabel) {
       .setBackground('#1e293b')
       .setFontColor('#ffffff');
     sheet.setFrozenRows(1);
-    if (quarterLabel && QUARTER_COLORS[quarterLabel]) {
-      sheet.setTabColor(QUARTER_COLORS[quarterLabel]);
+    if (colorKey && QUARTER_COLORS[colorKey]) {
+      sheet.setTabColor(QUARTER_COLORS[colorKey]);
     }
     var src = ss.getSheetByName(SOURCE_SHEET_NAME);
     if (src) {
@@ -77,27 +115,36 @@ function ensureQuarterSheet_(ss, sheetName, headers, quarterLabel) {
   return sheet;
 }
 
+function createDemerSheet() {
+  var ss = getSpreadsheet_();
+  var existed = Boolean(ss.getSheetByName(DEMER_SHEET_NAME));
+  ensureTargetSheet_(ss, DEMER_SHEET_NAME, getSourceHeaders_(ss), 'Demer');
+  safeAlert_(
+    existed ? 'ชีต ' + DEMER_SHEET_NAME + ' มีอยู่แล้ว' : 'สร้างชีต ' + DEMER_SHEET_NAME + ' สำเร็จ'
+  );
+}
+
 function ensureCurrentQuarterSheet(ssOpt) {
-  var ss = ssOpt || SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet_(ssOpt);
   var now = new Date();
   var year = now.getFullYear();
   var qLabel = getQuarterLabel_(now.getMonth());
   var targetName = getQuarterSheetName_(year, qLabel);
   var existed = Boolean(ss.getSheetByName(targetName));
   var headers = getSourceHeaders_(ss);
-  ensureQuarterSheet_(ss, targetName, headers, qLabel);
+  ensureTargetSheet_(ss, targetName, headers, qLabel);
   return { sheetName: targetName, created: !existed };
 }
 
 function createQuarterlySheetsForYear(year, ssOpt) {
-  var ss = ssOpt || SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet_(ssOpt);
   var headers = getSourceHeaders_(ss);
   var created = [];
   for (var i = 0; i < QUARTERS.length; i++) {
     var q = QUARTERS[i];
     var name = getQuarterSheetName_(year, q);
     if (!ss.getSheetByName(name)) {
-      ensureQuarterSheet_(ss, name, headers, q);
+      ensureTargetSheet_(ss, name, headers, q);
       created.push(name);
     }
   }
@@ -107,7 +154,7 @@ function createQuarterlySheetsForYear(year, ssOpt) {
 function createCurrentYearQuarterlySheets() {
   var year = new Date().getFullYear();
   var created = createQuarterlySheetsForYear(year);
-  SpreadsheetApp.getUi().alert(
+  safeAlert_(
     created.length > 0
       ? 'สร้างชีตไตรมาสปี ' + year + ' สำเร็จ:\\n' + created.join('\\n')
       : 'ชีตทั้ง 4 ไตรมาสของปี ' + year + ' มีอยู่ครบแล้ว'
@@ -117,7 +164,7 @@ function createCurrentYearQuarterlySheets() {
 function createNextYearQuarterlySheets() {
   var year = new Date().getFullYear() + 1;
   var created = createQuarterlySheetsForYear(year);
-  SpreadsheetApp.getUi().alert(
+  safeAlert_(
     created.length > 0
       ? 'สร้างชีตไตรมาสปี ' + year + ' สำเร็จ:\\n' + created.join('\\n')
       : 'ชีตทั้ง 4 ไตรมาสของปี ' + year + ' มีอยู่ครบแล้ว'
@@ -149,12 +196,8 @@ function parseRowDate_(seqVal, dtVal) {
   return null;
 }
 
-/**
- * ย้ายข้อมูลจาก TPM_Logs ไปยังชีตแยกไตรมาส (Jan-Mar, Apr-Jun, Jul-Sep, Oct-Dec) ของทุกปี
- * สร้างชีตเฉพาะไตรมาสที่มีข้อมูลและไตรมาสปัจจุบันโดยอัตโนมัติ
- */
 function archiveTPMLogsQuarterly(keepCurrentQuarter) {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSpreadsheet_();
   var src = ss.getSheetByName(SOURCE_SHEET_NAME);
   if (!src) return { moved: 0, message: 'ไม่พบชีต ' + SOURCE_SHEET_NAME };
 
@@ -170,6 +213,8 @@ function archiveTPMLogsQuarterly(keepCurrentQuarter) {
   var headers = allValues[0];
   var seqIdx = headers.indexOf('ลำดับ');
   if (seqIdx < 0) seqIdx = 0;
+  var machineIdx = headers.indexOf('เครื่องบรรจุ');
+  if (machineIdx < 0) machineIdx = 1;
   var dtIdx = headers.indexOf('วันที่/เวลา');
   if (dtIdx < 0) dtIdx = 2;
 
@@ -181,6 +226,11 @@ function archiveTPMLogsQuarterly(keepCurrentQuarter) {
 
   for (var r = 1; r < allValues.length; r++) {
     var row = allValues[r];
+    if (isDemerMachine_(row[machineIdx])) {
+      if (!buckets[DEMER_SHEET_NAME]) buckets[DEMER_SHEET_NAME] = [];
+      buckets[DEMER_SHEET_NAME].push(row);
+      continue;
+    }
     var d = parseRowDate_(row[seqIdx], row[dtIdx]);
     if (!d) {
       keepRows.push(row);
@@ -202,8 +252,8 @@ function archiveTPMLogsQuarterly(keepCurrentQuarter) {
   for (var s = 0; s < sheetNames.length; s++) {
     var targetName = sheetNames[s];
     var rowsToWrite = buckets[targetName];
-    var qLabel = targetName.split('_').pop();
-    var targetSheet = ensureQuarterSheet_(ss, targetName, headers, qLabel);
+    var colorKey = targetName === DEMER_SHEET_NAME ? 'Demer' : targetName.split('_').pop();
+    var targetSheet = ensureTargetSheet_(ss, targetName, headers, colorKey);
 
     var existingIds = {};
     var tLast = targetSheet.getLastRow();
@@ -229,7 +279,6 @@ function archiveTPMLogsQuarterly(keepCurrentQuarter) {
     }
   }
 
-  // ล้างข้อมูลที่ย้ายแล้วออกจาก TPM_Logs
   if (lastRow > 1) {
     src.getRange(2, 1, lastRow - 1, lastCol).clearContent();
     if (keepRows.length > 0) {
@@ -240,10 +289,6 @@ function archiveTPMLogsQuarterly(keepCurrentQuarter) {
   return { moved: movedCount, sheets: sheetNames };
 }
 
-/**
- * ตั้ง Trigger อัตโนมัติ (ทำงานหลังเที่ยงคืนทุกวัน)
- * ทันทีที่เข้าวันที่ 1/1, 1/4, 1/7, 1/10 ของทุกปี จะสร้างชีตไตรมาสใหม่ให้ทันทีและ Archive ข้อมูลเก่าให้อัตโนมัติ
- */
 function setupQuarterlyTriggers() {
   var triggers = ScriptApp.getProjectTriggers();
   for (var i = 0; i < triggers.length; i++) {
@@ -268,11 +313,114 @@ function runScheduledQuarterlyMaintenance() {
   }
 }
 
+function parseValueRange_(v) {
+  if (v === '' || v === null || v === undefined) return { low: null, high: null };
+  if (typeof v === 'number') return isNaN(v) ? { low: null, high: null } : { low: v, high: v };
+  var str = String(v).trim();
+  var m = str.match(/^(-?\\d+(?:\\.\\d+)?)\\s*[-–~]\\s*(-?\\d+(?:\\.\\d+)?)$/);
+  if (m) {
+    var a = parseFloat(m[1]);
+    var b = parseFloat(m[2]);
+    return { low: Math.min(a, b), high: Math.max(a, b) };
+  }
+  var n = parseFloat(str);
+  return isNaN(n) ? { low: null, high: null } : { low: n, high: n };
+}
+
+function checkMinMax_(value, min, max, label) {
+  var result = { label: label, value: value, min: min, max: max, status: 'pass' };
+  if (value === null || value === undefined || value === '') {
+    result.status = 'unknown';
+    return result;
+  }
+  var range = parseValueRange_(value);
+  var minVal = (min === '' || min === null || min === undefined) ? null : parseFloat(min);
+  var maxVal = (max === '' || max === null || max === undefined) ? null : parseFloat(max);
+  if (range.low === null || range.high === null) {
+    result.status = 'unknown';
+    return result;
+  }
+  if (minVal !== null && !isNaN(minVal) && range.low < minVal) {
+    result.status = 'fail';
+    result.reason = 'ต่ำกว่า Min';
+    return result;
+  }
+  if (maxVal !== null && !isNaN(maxVal) && range.high > maxVal) {
+    result.status = 'fail';
+    result.reason = 'สูงกว่า Max';
+    return result;
+  }
+  return result;
+}
+
+function checkInspectionResult_(data) {
+  var failures = [];
+  var noteText = String(data.notes || '-');
+  var isTop = isMachine1or2_(data.machine);
+
+  var checks = [
+    checkMinMax_(data.tempFront, data.tempFrontMin, data.tempFrontMax, isTop ? 'อุณหภูมิซีลบน' : 'อุณหภูมิซีลหน้า'),
+    checkMinMax_(data.tempBack, data.tempBackMin, data.tempBackMax, isTop ? 'อุณหภูมิซีลล่าง' : 'อุณหภูมิซีลหลัง'),
+    checkMinMax_(data.tempMid, data.tempMidMin, data.tempMidMax, 'อุณหภูมิซีลกลาง'),
+    checkMinMax_(data.timeFrontBack, data.timeFrontBackMin, data.timeFrontBackMax, 'เวลาแช่จอซีลหน้า-หลัง'),
+    checkMinMax_(data.timeMid, data.timeMidMin, data.timeMidMax, 'เวลาแช่จอซีลกลาง')
+  ];
+  checks.forEach(function(r) {
+    if (r.status === 'fail') {
+      r.notes = noteText;
+      failures.push(r);
+    }
+  });
+
+  var passFailFields = [
+    { label: 'Lot No.', value: data.lot },
+    { label: 'เปลี่ยนเทปล่อนตามรอบ', value: data.teflon },
+    { label: 'รอย Seal ถุงน้ำตาล (บน)', value: data.packSealTop },
+    { label: 'รอย Seal ถุงน้ำตาล (กลาง)', value: data.packSealMid },
+    { label: 'รอย Seal ถุงน้ำตาล (ล่าง)', value: data.packSealBot },
+    { label: 'ตำแหน่งรูเข็ม', value: data.hole }
+  ];
+  passFailFields.forEach(function(item) {
+    var val = String(item.value || '').trim();
+    if (val === 'ไม่ผ่าน' || val.toLowerCase() === 'fail') {
+      failures.push({ label: item.label, value: val, min: null, max: null, reason: 'ประเมินไม่ผ่าน', notes: noteText });
+    }
+  });
+
+  return { status: failures.length > 0 ? 'fail' : 'pass', failures: failures };
+}
+
+function sendTeamsNotification_(data, result) {
+  if (!TEAMS_WEBHOOK_URL) return null;
+  var formattedDatetime = data.datetime
+    ? Utilities.formatDate(new Date(data.datetime), 'Asia/Bangkok', 'dd/MM/yyyy HH:mm:ss')
+    : '-';
+  var payload = {
+    machine: String(data.machine || '-'),
+    datetime: formattedDatetime,
+    shift: String(data.shift || '-'),
+    operator: String(data.operator || '-'),
+    notes: String(data.notes || '-'),
+    failures: (result && result.failures) ? result.failures : []
+  };
+  try {
+    var response = UrlFetchApp.fetch(TEAMS_WEBHOOK_URL, {
+      method: 'post',
+      contentType: 'application/json; charset=utf-8',
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    });
+    return { success: true, code: response.getResponseCode() };
+  } catch (err) {
+    return { success: false, error: err.toString() };
+  }
+}
+
 function doPost(e) {
   try {
     var raw = e.postData && e.postData.contents ? e.postData.contents : '{}';
     var data = JSON.parse(raw);
-    var ss = data.sheetId ? SpreadsheetApp.openById(data.sheetId) : SpreadsheetApp.getActiveSpreadsheet();
+    var ss = data.sheetId ? SpreadsheetApp.openById(data.sheetId) : SpreadsheetApp.openById(SHEET_ID);
 
     if (data.action === 'archiveQuarterly') {
       var res = archiveTPMLogsQuarterly(Boolean(data.keepCurrentQuarter));
@@ -287,39 +435,46 @@ function doPost(e) {
       var qSheetName = data.quarterSheetName || getQuarterSheetName_(qYear, qNameLabel);
       var qHeaders = getSourceHeaders_(ss);
       var existed = Boolean(ss.getSheetByName(qSheetName));
-      ensureQuarterSheet_(ss, qSheetName, qHeaders, qNameLabel);
+      ensureTargetSheet_(ss, qSheetName, qHeaders, qNameLabel);
       return ContentService.createTextOutput(JSON.stringify({ status: 'ok', sheet: qSheetName, created: !existed }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
+    var isDemer = Boolean(data.isDemer) || data.line === 'demer' || data.sheetName === DEMER_SHEET_NAME || isDemerMachine_(data.machine);
     var dt = parseRowDate_(data.id, data.reportDate || data.datetime) || new Date();
     var year = dt.getFullYear();
     var qLabel = getQuarterLabel_(dt.getMonth());
-    var targetSheetName = data.quarterSheetName || getQuarterSheetName_(year, qLabel);
+    var targetSheetName = isDemer
+      ? DEMER_SHEET_NAME
+      : (data.quarterSheetName || data.sheetName || getQuarterSheetName_(year, qLabel));
 
     var headers = getSourceHeaders_(ss);
-    var sheet = ensureQuarterSheet_(ss, targetSheetName, headers, qLabel);
+    var sheet = ensureTargetSheet_(ss, targetSheetName, headers, isDemer ? 'Demer' : qLabel);
 
     var seqId = data.id || (Date.now() + '-' + Math.random().toString(36).slice(2, 7));
+    var isTop = isMachine1or2_(data.machine || '');
+    var dtObj = data.datetime ? new Date(data.datetime) : new Date();
+    var datetimeBangkok = Utilities.formatDate(dtObj, 'Asia/Bangkok', 'dd/MM/yyyy HH:mm:ss');
+
     var rowObj = {
       'ลำดับ': seqId,
       'เครื่องบรรจุ': data.machine || '',
-      'วันที่/เวลา': data.datetime ? new Date(data.datetime) : new Date(),
+      'วันที่/เวลา': datetimeBangkok,
       'กะ': data.shift || 'A',
       'ผู้ตรวจสอบ': data.operator || '',
       'Speed (bag/min)': data.speed !== undefined ? data.speed : '',
-      'Min อุณหภูมิซีลบน (°C)': data.tempFrontMin !== undefined ? data.tempFrontMin : '',
-      'Max อุณหภูมิซีลบน (°C)': data.tempFrontMax !== undefined ? data.tempFrontMax : '',
-      'Temp บน': data.tempFront !== undefined ? data.tempFront : '',
-      'Min อุณหภูมิซีลล่าง (°C)': data.tempBackMin !== undefined ? data.tempBackMin : '',
-      'Max อุณหภูมิซีลล่าง (°C)': data.tempBackMax !== undefined ? data.tempBackMax : '',
-      'Temp ล่าง': data.tempBack !== undefined ? data.tempBack : '',
-      'Temp หน้า Min': data.tempFrontMin !== undefined ? data.tempFrontMin : '',
-      'Temp หน้า Max': data.tempFrontMax !== undefined ? data.tempFrontMax : '',
-      'อุณหภูมิซีลหน้า (°C)': data.tempFront !== undefined ? data.tempFront : '',
-      'Temp หลัง Min': data.tempBackMin !== undefined ? data.tempBackMin : '',
-      'Temp หลัง Max': data.tempBackMax !== undefined ? data.tempBackMax : '',
-      'อุณหภูมิซีลหลัง (°C)': data.tempBack !== undefined ? data.tempBack : '',
+      'Min อุณหภูมิซีลบน (°C)': isTop && data.tempFrontMin !== undefined ? data.tempFrontMin : '',
+      'Max อุณหภูมิซีลบน (°C)': isTop && data.tempFrontMax !== undefined ? data.tempFrontMax : '',
+      'Temp บน': isTop && data.tempFront !== undefined ? data.tempFront : '',
+      'Min อุณหภูมิซีลล่าง (°C)': isTop && data.tempBackMin !== undefined ? data.tempBackMin : '',
+      'Max อุณหภูมิซีลล่าง (°C)': isTop && data.tempBackMax !== undefined ? data.tempBackMax : '',
+      'Temp ล่าง': isTop && data.tempBack !== undefined ? data.tempBack : '',
+      'Temp หน้า Min': !isTop && data.tempFrontMin !== undefined ? data.tempFrontMin : '',
+      'Temp หน้า Max': !isTop && data.tempFrontMax !== undefined ? data.tempFrontMax : '',
+      'อุณหภูมิซีลหน้า (°C)': !isTop && data.tempFront !== undefined ? data.tempFront : '',
+      'Temp หลัง Min': !isTop && data.tempBackMin !== undefined ? data.tempBackMin : '',
+      'Temp หลัง Max': !isTop && data.tempBackMax !== undefined ? data.tempBackMax : '',
+      'อุณหภูมิซีลหลัง (°C)': !isTop && data.tempBack !== undefined ? data.tempBack : '',
       'Temp กลาง Min': data.tempMidMin !== undefined ? data.tempMidMin : '',
       'Temp กลาง Max': data.tempMidMax !== undefined ? data.tempMidMax : '',
       'อุณหภูมิซีลกลาง (°C)': data.tempMid !== undefined ? data.tempMid : '',
@@ -342,9 +497,21 @@ function doPost(e) {
       return rowObj.hasOwnProperty(h) ? rowObj[h] : '';
     });
     sheet.appendRow(rowValues);
+    sheet.getRange(sheet.getLastRow(), 3).setNumberFormat('@').setValue(datetimeBangkok);
 
-    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', sheet: targetSheetName, id: seqId }))
-      .setMimeType(ContentService.MimeType.JSON);
+    var inspectionResult = checkInspectionResult_(data);
+    var teamsResult = null;
+    if (inspectionResult.status === 'fail') {
+      teamsResult = sendTeamsNotification_(data, inspectionResult);
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({
+      status: 'ok',
+      sheet: targetSheetName,
+      id: seqId,
+      inspection: inspectionResult.status,
+      teams: teamsResult
+    })).setMimeType(ContentService.MimeType.JSON);
   } catch (err) {
     return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: String(err) }))
       .setMimeType(ContentService.MimeType.JSON);
@@ -353,7 +520,7 @@ function doPost(e) {
 
 function doGet(e) {
   var params = (e && e.parameter) ? e.parameter : {};
-  var ss = params.sheetId ? SpreadsheetApp.openById(params.sheetId) : SpreadsheetApp.getActiveSpreadsheet();
+  var ss = params.sheetId ? SpreadsheetApp.openById(params.sheetId) : SpreadsheetApp.openById(SHEET_ID);
 
   if (params.action === 'listQuarterSheets') {
     var names = ss.getSheets().map(function(s) { return s.getName(); });
@@ -364,12 +531,12 @@ function doGet(e) {
   var targetName = params.sheetName || SOURCE_SHEET_NAME;
   var sheet = ss.getSheetByName(targetName);
   if (!sheet) {
-    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', data: [] }))
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', sheet: targetName, data: [] }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   var values = sheet.getDataRange().getValues();
   if (values.length <= 1) {
-    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', data: [] }))
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok', sheet: targetName, data: [] }))
       .setMimeType(ContentService.MimeType.JSON);
   }
   var headers = values[0];
@@ -381,7 +548,7 @@ function doGet(e) {
     }
     data.push(obj);
   }
-  return ContentService.createTextOutput(JSON.stringify({ status: 'ok', data: data }))
+  return ContentService.createTextOutput(JSON.stringify({ status: 'ok', sheet: targetName, data: data }))
     .setMimeType(ContentService.MimeType.JSON);
 }
 `;

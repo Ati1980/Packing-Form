@@ -8,7 +8,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { InspectionRecord } from '../types';
-import { MACHINES, pad, recordOk } from '../constants/packing';
+import { MACHINES, MachineOption, getMachineShortLabel, isSameMachineName, pad, recordOk } from '../constants/packing';
 
 export interface TwoHourSlotInfo {
   slotIndex: number; // 0..11
@@ -78,7 +78,7 @@ export const computeTwoHourSchedule = (params: {
   for (let i = 0; i < records.length; i++) {
     const r = records[i];
     if (!r) continue;
-    if (scope === 'machine' && r.machine !== machineName) continue;
+    if (scope === 'machine' && !isSameMachineName(r.machine, machineName)) continue;
 
     const dt = parseRecordLocalDate(r);
     if (!dt) continue;
@@ -156,6 +156,7 @@ export interface SealTwoHourIndicatorProps {
   shiftType: '8h' | '12h';
   now: Date;
   cardBg: string;
+  machines?: MachineOption[];
 }
 
 export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
@@ -165,6 +166,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
   shiftType,
   now,
   cardBg,
+  machines = MACHINES,
 }) => {
   const todayYMD = getLocalTodayYMD(now);
   const [selectedDate, setSelectedDate] = useState<string>(todayYMD);
@@ -174,7 +176,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
     setSelectedDate((prev) => (prev === '' ? todayYMD : prev));
   }, [todayYMD]);
 
-  const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
+  const activeMachineObj = machines.find((m) => m.id === selectedMachine) || machines[0];
 
   const summary = useMemo(
     () =>
@@ -191,7 +193,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
   );
 
   const isTodaySelected = (selectedDate || todayYMD) === todayYMD;
-  const totalMachines = MACHINES.length;
+  const totalMachines = machines.length;
 
   return (
     <div
@@ -210,7 +212,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-white"
             style={{ backgroundColor: scope === 'machine' ? activeMachineObj.color : '#475569' }}
           >
-            {scope === 'machine' ? `No.${activeMachineObj.id}` : `ทุกเครื่อง (${totalMachines})`}
+            {scope === 'machine' ? getMachineShortLabel(activeMachineObj) : `ทุกเครื่อง (${totalMachines})`}
           </span>
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -235,7 +237,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
               }`}
             >
               <Cpu className="w-2.5 h-2.5" />
-              <span>No.{activeMachineObj.id}</span>
+              <span>{getMachineShortLabel(activeMachineObj)}</span>
             </button>
             <button
               type="button"

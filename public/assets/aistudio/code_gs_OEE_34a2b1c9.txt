@@ -1,0 +1,91 @@
+function doGet(e) {
+  try {
+    var params = e && e.parameter ? e.parameter : {};
+    var sheetId = params.sheetId || "1iSGxeBQx-LB0tNycfWo_xBQ6JLk_Dp8AGif0HkiPXBI";
+    var sheetName = params.sheetName || "OEE_logs";
+    
+    var ss = SpreadsheetApp.openById(sheetId);
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+      sheet.appendRow([
+        "datetime", "ข้อมูลวันที่", "เครื่องจักร", "shift", "shift duration type",
+        "ชื่อผู้บันทึก", "Plan time", "Run time", "BD", "Speed Std", "Speed Set",
+        "Speed Actual", "Target", "Actual", "Good", "Reject", "%OEE", "%Perf", "%ME", "%Quality"
+      ]);
+    }
+    
+    // บันทึกข้อมูลเมื่อมี action=saveRecord
+    if (params.action === "saveRecord") {
+      var planTime = parseFloat(params.planTime) || 480;
+      var runTime = parseFloat(params.runTime) || 480;
+      var bd = parseFloat(params.bd) || 0;
+      var speedStd = parseFloat(params.speedStd) || 34.67;
+      var speedSet = parseFloat(params.speedSet) || 45.00;
+      var speedAct = parseFloat(params.speedActual) || 38.5;
+      var target = parseFloat(params.target) || (speedStd * runTime);
+      var good = parseFloat(params.good) || 12500;
+      var reject = parseFloat(params.reject) || 0;
+      var actual = parseFloat(params.actual) || (good + reject);
+      
+      var me = planTime > 0 ? (runTime / planTime) * 100 : 100;
+      var perf = speedSet > 0 ? (speedAct / speedSet) * 100 : 100;
+      var quality = actual > 0 ? (good / actual) * 100 : 100;
+      var oee = (me * perf * quality) / 10000;
+      
+      var row = [
+        params.datetime || new Date().toISOString(),
+        params.reportDate || new Date().toISOString().slice(0, 10),
+        params.machine || "",
+        params.shift || "A",
+        params.shiftType || "8h",
+        params.operator || "",
+        planTime,
+        runTime,
+        bd,
+        speedStd,
+        speedSet,
+        speedAct,
+        target,
+        actual,
+        good,
+        reject,
+        Number(oee.toFixed(2)),
+        Number(perf.toFixed(2)),
+        Number(me.toFixed(2)),
+        Number(quality.toFixed(2))
+      ];
+      
+      sheet.appendRow(row);
+      return ContentService.createTextOutput(JSON.stringify({ success: true, row: row }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    // ดึงข้อมูลทั้งหมด
+    var data = sheet.getDataRange().getValues();
+    if (data.length <= 1) {
+      return ContentService.createTextOutput(JSON.stringify([]))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+    
+    var headers = data[0];
+    var rows = data.slice(1);
+    var result = rows.map(function(row) {
+      var obj = {};
+      headers.forEach(function(header, index) {
+        obj[header] = row[index];
+      });
+      return obj;
+    });
+    
+    return ContentService.createTextOutput(JSON.stringify(result))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doPost(e) {
+  return doGet(e);
+}

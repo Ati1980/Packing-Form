@@ -5,6 +5,7 @@ import {
   CalendarDays,
   ChevronDown,
   Clock,
+  CloudUpload,
   Factory,
   FileSpreadsheet,
   Inbox,
@@ -28,6 +29,7 @@ import {
   normalize24HOnBlur
 } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
+import { isSameMachineName } from '../constants/packing';
 
 export interface EventMachineOption {
   id: number;
@@ -51,6 +53,10 @@ export const EVENT_MACHINES: EventMachineOption[] = [
   { id: 12, name: 'Robot', shortName: 'Robot', color: '#7c3aed' },
   { id: 13, name: 'รอน้ำตาล', shortName: 'รอน้ำตาล', color: '#f97316' },
   { id: 14, name: 'อื่นๆ', shortName: 'อื่นๆ', color: '#64748b' }
+];
+
+export const DEMER_EVENT_MACHINES: EventMachineOption[] = [
+  { id: 3, name: 'เครื่องบรรจุ 1Kg Demer', shortName: 'เครื่องบรรจุ 1Kg Demer', color: '#eab308' }
 ];
 
 const BASE_FILTER_YEARS = [2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035, 2036];
@@ -90,6 +96,13 @@ interface DailyEventViewProps {
   onSavedSuccess?: (msg: string) => void;
   getDefaultShiftTypeByDate: (date?: Date | string) => '8h' | '12h';
   defaultOperator?: string;
+  eventMachines?: EventMachineOption[];
+  onRefreshFromSheet?: () => Promise<void> | void;
+  onBackupToSheet?: () => Promise<void> | void;
+  isSyncingSheet?: boolean;
+  isBackingUpSheet?: boolean;
+  targetSheetName?: string;
+  sheetSubtitle?: string;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -132,9 +145,16 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   showToast,
   onSavedSuccess,
   getDefaultShiftTypeByDate,
-  defaultOperator = ''
+  defaultOperator = '',
+  eventMachines = EVENT_MACHINES,
+  onRefreshFromSheet,
+  onBackupToSheet,
+  isSyncingSheet = false,
+  isBackingUpSheet = false,
+  targetSheetName,
+  sheetSubtitle
 }) => {
-  const [eventMachine, setEventMachine] = useState<string>(EVENT_MACHINES[0].name);
+  const [eventMachine, setEventMachine] = useState<string>(eventMachines[0].name);
   const [otherMachineText, setOtherMachineText] = useState<string>('');
   const [eventDate, setEventDate] = useState<string>(() => getTodayYMD());
   const [eventShift, setEventShift] = useState<'A' | 'B' | 'C'>('A');
@@ -161,8 +181,8 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   );
 
   const namedMachineSet = useMemo(
-    () => new Set(EVENT_MACHINES.filter(m => m.name !== 'อื่นๆ').map(m => m.name)),
-    []
+    () => new Set(eventMachines.filter(m => m.name !== 'อื่นๆ').map(m => m.name)),
+    [eventMachines]
   );
 
   const availableYears = useMemo(() => {
@@ -191,7 +211,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
       if (filterDate && ev.eventDate !== filterDate) return false;
       if (filterMachine === '__other__') {
         if (namedMachineSet.has(ev.machine)) return false;
-      } else if (filterMachine !== 'all' && ev.machine !== filterMachine) {
+      } else if (filterMachine !== 'all' && !isSameMachineName(ev.machine, filterMachine)) {
         return false;
       }
       if (filterShift !== 'all' && ev.shift !== filterShift) return false;
@@ -213,7 +233,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   );
 
   const selectedMachineMeta =
-    EVENT_MACHINES.find(m => m.name === eventMachine) || EVENT_MACHINES[0];
+    eventMachines.find(m => m.name === eventMachine) || eventMachines[0];
 
   const handleAppendReason = (reason: string) => {
     setDetail(prev => {
@@ -290,16 +310,27 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
       const res = await DatabaseService.submitDailyEvent(newRecord);
       setEvents(prev => [res.saved, ...prev.filter(item => item.id !== res.saved.id)]);
       handleResetForm();
-      if (res.synced) {
+      const sheetLabel = res.targetSheet || targetSheetName || 'Downtime_log_1KG';
+      if (res.synced && res.syncedToSheet) {
         onSavedSuccess?.(
-          `บันทึกเหตุการณ์ & เวลาหยุดของ ${finalMachineName} (${computedDuration} นาที) ลง Firebase (Real-time) เรียบร้อยแล้ว`
+          `บันทึกเหตุการณ์ & เวลาหยุดของ ${finalMachineName} (${computedDuration} นาที) ลง Firebase และชีต ${sheetLabel} เรียบร้อยแล้ว`
+        );
+        showToast(`บันทึกรายการเวลาหยุด (${computedDuration} นาที) ลง Firebase & ${sheetLabel} สำเร็จ ✔`);
+      } else if (res.syncedToSheet) {
+        onSavedSuccess?.(
+          `บันทึกเหตุการณ์ & เวลาหยุดของ ${finalMachineName} (${computedDuration} นาที) ลงชีต ${sheetLabel} เรียบร้อยแล้ว`
+        );
+        showToast(`บันทึกรายการเวลาหยุด (${computedDuration} นาที) ลงชีต ${sheetLabel} สำเร็จ ✔`);
+      } else if (res.synced) {
+        onSavedSuccess?.(
+          `บันทึกเหตุการณ์ & เวลาหยุดของ ${finalMachineName} (${computedDuration} นาที) ลง Firebase เรียบร้อยแล้ว`
         );
         showToast(`บันทึกรายการเวลาหยุด (${computedDuration} นาที) ลง Firebase สำเร็จ ✔`);
       } else {
-        showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์ Firebase เมื่อออนไลน์)');
+        showToast('บันทึกลงแคชในเครื่องแล้ว (รอซิงค์เมื่อออนไลน์)');
       }
     } catch {
-      showToast('ไม่สามารถบันทึกข้อมูลลง Firebase ได้ กรุณาลองใหม่อีกครั้ง');
+      showToast('ไม่สามารถบันทึกข้อมูลได้ กรุณาลองใหม่อีกครั้ง');
     } finally {
       setIsSubmitting(false);
     }
@@ -391,7 +422,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
                 บันทึกเหตุการณ์ในวัน & เวลาหยุดเครื่อง
               </h2>
               <p className="text-xs text-slate-500 font-semibold mt-0.5">
-                เน้นบันทึกเหตุการณ์ประจำวัน เวลาหยุดเครื่อง (Start – End) สาเหตุ และการแก้ไขเบื้องต้น
+                {sheetSubtitle || 'เน้นบันทึกเหตุการณ์ประจำวัน เวลาหยุดเครื่อง (Start – End) สาเหตุ และการแก้ไขเบื้องต้น'}
               </p>
             </div>
           </div>
@@ -524,46 +555,85 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
           </div>
         </div>
 
-        {/* 2. Machine / Station Selector (Dropdown: 13 Items + อื่นๆ) */}
+        {/* 2. Machine / Station Selector */}
         <div className="space-y-2.5 pt-1 border-t border-slate-200/70">
           <label className="text-xs sm:text-sm font-bold text-slate-800 flex items-center gap-1.5">
             <Factory className="w-4 h-4 text-blue-600" />
-            <span>เลือกรายการ / เครื่องจักรที่เกิดเหตุการณ์</span>
+            <span>{eventMachines.length === 1 ? 'เครื่องจักรที่เกิดเหตุการณ์' : 'เลือกรายการ / เครื่องจักรที่เกิดเหตุการณ์'}</span>
             <span className="text-rose-500">*</span>
           </label>
-          <div className="relative">
-            <span
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full ring-2 ring-white shadow-xs"
-              style={{ backgroundColor: selectedMachineMeta.color }}
-            />
-            <select
-              aria-label="เลือกรายการ / เครื่องจักรที่เกิดเหตุการณ์"
-              value={eventMachine}
-              onChange={e => setEventMachine(e.target.value)}
-              required
-              className={`w-full appearance-none border rounded-2xl py-3 pl-9 pr-10 text-xs sm:text-sm font-bold font-display cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all ${inputBg}`}
-            >
-              {EVENT_MACHINES.map((m, idx) => (
-                <option key={m.id} value={m.name}>
-                  {idx < 13 ? `${idx + 1}. ${m.name}` : `อื่นๆ (พิมพ์ระบุเอง)`}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
-          </div>
-
-          {eventMachine === 'อื่นๆ' && (
-            <div className="pt-1">
-              <input
-                type="text"
-                value={otherMachineText}
-                onChange={e => setOtherMachineText(e.target.value)}
-                maxLength={85}
-                required
-                placeholder="พิมพ์ระบุเครื่องจักร / จุดงานอื่นๆ..."
-                className={`w-full border rounded-2xl py-2.5 px-3.5 text-xs sm:text-sm font-semibold focus:outline-none ${inputBg}`}
-              />
+          {eventMachines.length === 1 ? (
+            <div className="grid grid-cols-1 gap-2">
+              {eventMachines.map((m) => {
+                const isSelected = eventMachine === m.name;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setEventMachine(m.name)}
+                    style={
+                      isSelected
+                        ? {
+                            borderColor: m.color,
+                            color: m.color,
+                            backgroundColor: `${m.color}18`,
+                            boxShadow: `0 0 0 2px ${m.color}38, 0 6px 14px -4px ${m.color}55`,
+                          }
+                        : undefined
+                    }
+                    className={`relative overflow-hidden py-3 px-4 rounded-2xl font-bold text-xs sm:text-sm transition-all duration-200 flex items-center justify-center gap-2 border active:scale-95 ${
+                      isSelected
+                        ? 'scale-[1.01]'
+                        : 'bg-slate-50/90 border-slate-200/80 text-slate-700 hover:bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full transition-all"
+                      style={{ backgroundColor: m.color }}
+                    ></span>
+                    <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: m.color }}></span>
+                    <span className="font-display">{m.name}</span>
+                  </button>
+                );
+              })}
             </div>
+          ) : (
+            <>
+              <div className="relative">
+                <span
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full ring-2 ring-white shadow-xs"
+                  style={{ backgroundColor: selectedMachineMeta.color }}
+                />
+                <select
+                  aria-label="เลือกรายการ / เครื่องจักรที่เกิดเหตุการณ์"
+                  value={eventMachine}
+                  onChange={e => setEventMachine(e.target.value)}
+                  required
+                  className={`w-full appearance-none border rounded-2xl py-3 pl-9 pr-10 text-xs sm:text-sm font-bold font-display cursor-pointer focus:outline-none focus:ring-2 focus:ring-blue-500/30 transition-all ${inputBg}`}
+                >
+                  {eventMachines.map((m, idx) => (
+                    <option key={m.id} value={m.name}>
+                      {m.name !== 'อื่นๆ' ? `${idx + 1}. ${m.name}` : `อื่นๆ (พิมพ์ระบุเอง)`}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+              </div>
+
+              {eventMachine === 'อื่นๆ' && (
+                <div className="pt-1">
+                  <input
+                    type="text"
+                    value={otherMachineText}
+                    onChange={e => setOtherMachineText(e.target.value)}
+                    maxLength={85}
+                    required
+                    placeholder="พิมพ์ระบุเครื่องจักร / จุดงานอื่นๆ..."
+                    className={`w-full border rounded-2xl py-2.5 px-3.5 text-xs sm:text-sm font-semibold focus:outline-none ${inputBg}`}
+                  />
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -762,15 +832,39 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handleSyncFirebase}
-              disabled={isSyncingFirebase}
-              className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 text-xs font-black flex items-center gap-1.5 transition shadow-xs disabled:opacity-60"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isSyncingFirebase ? 'animate-spin' : ''}`} />
-              <span>{isSyncingFirebase ? 'กำลังซิงค์...' : 'Refresh'}</span>
-            </button>
+            {onRefreshFromSheet ? (
+              <button
+                type="button"
+                onClick={() => void onRefreshFromSheet()}
+                disabled={isSyncingSheet}
+                className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-xs disabled:opacity-60"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isSyncingSheet ? 'animate-spin' : ''}`} />
+                <span>{isSyncingSheet ? 'กำลังดึงจาก Sheet...' : 'ดึงประวัติจาก Sheet'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSyncFirebase}
+                disabled={isSyncingFirebase}
+                className="px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-800 text-xs font-black flex items-center gap-1.5 transition shadow-xs disabled:opacity-60"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isSyncingFirebase ? 'animate-spin' : ''}`} />
+                <span>{isSyncingFirebase ? 'กำลังซิงค์...' : 'Refresh'}</span>
+              </button>
+            )}
+            {onBackupToSheet && (
+              <button
+                type="button"
+                onClick={() => void onBackupToSheet()}
+                disabled={isBackingUpSheet}
+                title={`ส่งข้อมูลเหตุการณ์รายวันทั้งหมดสำรองลงชีต ${targetSheetName || ''}`}
+                className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black flex items-center gap-1.5 transition shadow-xs disabled:opacity-60"
+              >
+                <CloudUpload className={`w-3.5 h-3.5 ${isBackingUpSheet ? 'animate-pulse' : ''}`} />
+                <span>{isBackingUpSheet ? 'กำลังสำรองลง Sheet...' : 'สำรองลง Sheet'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleExportCsv}
@@ -834,8 +928,8 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
               onChange={e => setFilterMachine(e.target.value)}
               className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
             >
-              <option value="all">All (ทุกเครื่อง / 13 รายการ)</option>
-              {EVENT_MACHINES.map(m => (
+              <option value="all">{eventMachines.length === 1 ? 'All (ทั้งหมด)' : 'All (ทุกเครื่อง / 13 รายการ)'}</option>
+              {eventMachines.map(m => (
                 <option key={m.id} value={m.name === 'อื่นๆ' ? '__other__' : m.name}>
                   {m.name}
                 </option>
@@ -903,7 +997,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
               <tr className="bg-slate-100/90 border-b border-slate-200 text-[11px] font-black text-slate-700 uppercase">
                 <th className="py-2.5 px-3 text-center w-12">#</th>
                 <th className="py-2.5 px-3">วันที่ / กะ</th>
-                <th className="py-2.5 px-3">รายการ (13 รายการ)</th>
+                <th className="py-2.5 px-3">{eventMachines.length === 1 ? 'เครื่องจักร' : 'รายการ (13 รายการ)'}</th>
                 <th className="py-2.5 px-3 text-center">เริ่มต้น – สิ้นสุด</th>
                 <th className="py-2.5 px-3 text-right">รวม (นาที)</th>
                 <th className="py-2.5 px-3">รายละเอียดว่าเป็นอะไร</th>
@@ -924,7 +1018,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
                 </tr>
               ) : (
                 filteredEvents.map((ev, idx) => {
-                  const m = EVENT_MACHINES.find(item => item.name === ev.machine);
+                  const m = eventMachines.find(item => isSameMachineName(item.name, ev.machine)) || (eventMachines.length === 1 ? eventMachines[0] : undefined);
                   return (
                     <tr key={ev.id} className="hover:bg-blue-50/40 transition-colors">
                       <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-500">

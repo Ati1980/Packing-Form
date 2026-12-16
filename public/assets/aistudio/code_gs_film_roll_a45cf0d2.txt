@@ -1,0 +1,119 @@
+/**
+ * OEE PACKING PRO - FilmRoll_logs Google Apps Script Backend
+ * รองรับการรับข้อมูลแบบ POST JSON และอัปโหลดภาพเข้า Google Drive Folder ออัตโนมัติ
+ */
+
+function doPost(e) {
+  try {
+    var data = {};
+    if (e.postData && e.postData.contents) {
+      try {
+        data = JSON.parse(e.postData.contents);
+      } catch (err) {
+        data = e.parameter || {};
+      }
+    } else {
+      data = e.parameter || {};
+    }
+
+    var sheetId = data.sheetId || "1RZKQqR3hGMA4aRnUrCTrXDkRDo0tOqutdEo1PKnYm-0";
+    var sheetName = data.sheetName || "FilmRoll_logs";
+    var folderId = "1Mrrn2uV3qZ0xhZeDDxd7TSkgfjWwETn2"; // Folder ID สำหรับเก็บรูปภาพ
+
+    var ss = SpreadsheetApp.openById(sheetId);
+    var sheet = ss.getSheetByName(sheetName);
+
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+      sheet.appendRow(["date", "เครื่องจักร", "Operator", "กะ", "Duration shift", "Supplier", "เวลาเปลี่ยนม้วนฟิล์ม", "รูปป้าย Tag"]);
+    }
+
+    var tagPhotoUrl = data.tagPhoto || "";
+
+    // หากมีรูปภาพ Base64 ให้อัปโหลดเข้า Google Drive Folder โดยอัตโนมัติ
+    if (tagPhotoUrl && tagPhotoUrl.indexOf("data:image/") === 0) {
+      try {
+        var folder = DriveApp.getFolderById(folderId);
+        var parts = tagPhotoUrl.split(",");
+        var contentType = parts[0].match(/:(.*?);/)[1];
+        var decoded = Utilities.base64Decode(parts[1]);
+        var fileName = "FilmTag_" + (data.machine || "Machine") + "_" + Date.now() + ".jpg";
+        var blob = Utilities.newBlob(decoded, contentType, fileName);
+        var file = folder.createFile(blob);
+        file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+        tagPhotoUrl = file.getUrl(); // ได้ลิงก์รูปภาพใน Google Drive
+      } catch (imgErr) {
+        console.log("Drive upload error: " + imgErr.toString());
+      }
+    }
+
+    var headersRange = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn()));
+    var headers = headersRange.getValues()[0];
+
+    if (headers.length === 0 || headers[0] === "") {
+      headers = ["date", "เครื่องจักร", "Operator", "กะ", "Duration shift", "Supplier", "เวลาเปลี่ยนม้วนฟิล์ม", "รูปป้าย Tag"];
+      sheet.appendRow(headers);
+    }
+
+    var newRow = headers.map(function(header) {
+      if (header === "date") return data.filmDate || data.date || "";
+      if (header === "เครื่องจักร") return data.machine || "";
+      if (header === "Operator") return data.operator || "";
+      if (header === "กะ") return data.shift || "";
+      if (header === "Duration shift") return data.shiftType || "";
+      if (header === "Supplier") return data.supplier || "";
+      if (header === "เวลาเปลี่ยนม้วนฟิล์ม") return data.changeTime || "";
+      if (header === "รูปป้าย Tag") return tagPhotoUrl;
+      return data[header] !== undefined ? data[header] : "";
+    });
+
+    sheet.appendRow(newRow);
+
+    var output = ContentService.createTextOutput(JSON.stringify({ success: true, fileUrl: tagPhotoUrl }))
+      .setMimeType(ContentService.MimeType.JSON);
+    output.setHeader("Access-Control-Allow-Origin", "*");
+    return output;
+
+  } catch (err) {
+    var errOutput = ContentService.createTextOutput(JSON.stringify({ error: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+    errOutput.setHeader("Access-Control-Allow-Origin", "*");
+    return errOutput;
+  }
+}
+
+function doGet(e) {
+  try {
+    var params = e.parameter;
+    var action = params.action;
+    var sheetId = params.sheetId;
+    var sheetName = params.sheetName || "FilmRoll_logs";
+
+    if (action === "getAllRecords") {
+      var ss = SpreadsheetApp.openById(sheetId);
+      var sheet = ss.getSheetByName(sheetName);
+      if (!sheet) return ContentService.createTextOutput(JSON.stringify([])).setMimeType(ContentService.MimeType.JSON);
+
+      var rows = sheet.getDataRange().getValues();
+      if (rows.length <= 1) return ContentService.createTextOutput(JSON.stringify([])).setMimeType(ContentService.MimeType.JSON);
+
+      var headers = rows[0];
+      var result = [];
+      for (var i = 1; i < rows.length; i++) {
+        var row = rows[i];
+        var obj = {};
+        for (var j = 0; j < headers.length; j++) {
+          obj[headers[j]] = row[j];
+        }
+        result.push(obj);
+      }
+      var output = ContentService.createTextOutput(JSON.stringify(result)).setMimeType(ContentService.MimeType.JSON);
+      output.setHeader("Access-Control-Allow-Origin", "*");
+      return output;
+    }
+
+    return doPost(e);
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ error: err.toString() })).setMimeType(ContentService.MimeType.JSON);
+  }
+}

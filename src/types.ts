@@ -71,5 +71,6 @@ export interface DailyEventRecord {
   solution?: string;
   createdAt?: string;
   _docId?: string;
+  _fromSheet?: boolean;
   _pendingFirestore?: boolean;
 }

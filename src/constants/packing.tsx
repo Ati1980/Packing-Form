@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { Machine, InspectionRecord } from '../types';
 
-export const MACHINES: (Machine & { icon: any; badgeColor: string })[] = [
+export type MachineOption = Machine & { shortName?: string; icon: any; badgeColor: string };
+
+export const MACHINES: MachineOption[] = [
   { id: 1, name: 'เครื่องบรรจุ 1Kg No.1', color: '#ef4444', icon: Cpu, badgeColor: 'bg-red-50 text-red-600 border-red-200' },
   { id: 2, name: 'เครื่องบรรจุ 1Kg No.2', color: '#f59e0b', icon: Layers, badgeColor: 'bg-amber-50 text-amber-600 border-amber-200' },
   { id: 3, name: 'เครื่องบรรจุ 1Kg No.3', color: '#eab308', icon: Zap, badgeColor: 'bg-yellow-50 text-yellow-600 border-yellow-200' },
@@ -19,6 +21,29 @@ export const MACHINES: (Machine & { icon: any; badgeColor: string })[] = [
   { id: 6, name: 'เครื่องบรรจุ 1Kg No.6', color: '#8b5cf6', icon: Box, badgeColor: 'bg-purple-50 text-purple-600 border-purple-200' },
   { id: 7, name: 'เครื่องบรรจุ 1Kg No.7', color: '#ec4899', icon: Sparkles, badgeColor: 'bg-pink-50 text-pink-600 border-pink-200' },
 ];
+
+export const DEMER_MACHINES: MachineOption[] = [
+  { id: 3, name: 'เครื่องบรรจุ 1Kg Demer', shortName: 'Demer', color: '#eab308', icon: Zap, badgeColor: 'bg-yellow-50 text-yellow-600 border-yellow-200' },
+];
+
+export const getMachineShortLabel = (machine: { id: number; shortName?: string }): string =>
+  machine.shortName || `No.${machine.id}`;
+
+export const isDemerMachineName = (name?: string | null): boolean =>
+  Boolean(name && /demer/i.test(String(name).trim()));
+
+export const isSameMachineName = (a?: string | null, b?: string | null): boolean => {
+  if (!a || !b) return false;
+  if (a === b) return true;
+  const normalize = (s: string) => {
+    const trimmed = s.trim();
+    if (trimmed === 'Demer') {
+      return 'เครื่องบรรจุ 1Kg Demer';
+    }
+    return trimmed;
+  };
+  return normalize(a) === normalize(b);
+};
 
 export const MACHINE_DEFAULTS: Record<number, any> = {
   1: {
@@ -43,7 +68,14 @@ export const MACHINE_SPEED_SPECS: Record<number, { std: number; set: number }> =
   7: { std: 30.00, set: 25.00 },
 };
 
-export const INSPECTORS = [
+export type InspectorOption = {
+  name: string;
+  emoji: string;
+  color: string;
+  badge: string;
+};
+
+export const INSPECTORS: InspectorOption[] = [
   { name: 'นายอนิวัฒน์ ทองลาด', emoji: '👨‍💻', color: '#ef4444', badge: 'bg-red-50 text-red-700 border-red-200' },
   { name: 'นายประจักร์ น้อยมูล', emoji: '🦸‍♂️', color: '#f59e0b', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
   { name: 'นายภานุพงค์ นามวิเศษ', emoji: '🧙‍♂️', color: '#10b981', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
@@ -53,6 +85,12 @@ export const INSPECTORS = [
   { name: 'นายอำนาจ ทิพย์โพธิ์ศรี', emoji: '🦊', color: '#f97316', badge: 'bg-orange-50 text-orange-700 border-orange-200' },
   { name: 'นายอดิศักดิ์ มณีจันทร์', emoji: '🦁', color: '#eab308', badge: 'bg-yellow-50 text-yellow-800 border-yellow-200' },
   { name: 'นายวีระพล จิตรเจริญ', emoji: '🚀', color: '#6366f1', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200' },
+];
+
+export const DEMER_INSPECTORS: InspectorOption[] = [
+  { name: 'นายกิตติพงษ์ บุญชุบ', emoji: '👨‍🔧', color: '#2563eb', badge: 'bg-blue-50 text-blue-700 border-blue-200' },
+  { name: 'นายกิตติภัส สีสังชุม', emoji: '👷‍♂️', color: '#10b981', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+  { name: 'นายปริวัฒน์ ทองมูล', emoji: '🛠️', color: '#f59e0b', badge: 'bg-amber-50 text-amber-700 border-amber-200' },
 ];
 
 export const FILTER_YEARS = Array.from({ length: 11 }, (_, i) => 2026 + i);
