@@ -1,10 +1,8 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import {
   AlarmClock,
-  CalendarDays,
   Check,
   Clock,
-  Cpu,
   X,
 } from 'lucide-react';
 import { InspectionRecord } from '../types';
@@ -169,13 +167,6 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
   machines = MACHINES,
 }) => {
   const todayYMD = getLocalTodayYMD(now);
-  const [selectedDate, setSelectedDate] = useState<string>(todayYMD);
-  const [scope, setScope] = useState<'machine' | 'all'>('machine');
-
-  useEffect(() => {
-    setSelectedDate((prev) => (prev === '' ? todayYMD : prev));
-  }, [todayYMD]);
-
   const activeMachineObj = machines.find((m) => m.id === selectedMachine) || machines[0];
 
   const summary = useMemo(
@@ -183,17 +174,14 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
       computeTwoHourSchedule({
         records,
         machineName: activeMachineObj.name,
-        scope,
-        targetDate: selectedDate || todayYMD,
+        scope: 'machine',
+        targetDate: todayYMD,
         shift,
         shiftType,
         now,
       }),
-    [records, activeMachineObj.name, scope, selectedDate, todayYMD, shift, shiftType, now]
+    [records, activeMachineObj.name, todayYMD, shift, shiftType, now]
   );
-
-  const isTodaySelected = (selectedDate || todayYMD) === todayYMD;
-  const totalMachines = machines.length;
 
   return (
     <div
@@ -210,9 +198,9 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
           </h3>
           <span
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-white"
-            style={{ backgroundColor: scope === 'machine' ? activeMachineObj.color : '#475569' }}
+            style={{ backgroundColor: activeMachineObj.color }}
           >
-            {scope === 'machine' ? getMachineShortLabel(activeMachineObj) : `ทุกเครื่อง (${totalMachines})`}
+            {getMachineShortLabel(activeMachineObj)}
           </span>
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-black">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
@@ -222,56 +210,6 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
             ไม่ตรวจ {summary.missedCount}
           </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {/* Compact Scope Toggle */}
-          <div className="p-0.5 rounded-lg bg-slate-100 border border-slate-200 flex items-center gap-0.5">
-            <button
-              type="button"
-              onClick={() => setScope('machine')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition flex items-center gap-1 ${
-                scope === 'machine'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Cpu className="w-2.5 h-2.5" />
-              <span>{getMachineShortLabel(activeMachineObj)}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope('all')}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition ${
-                scope === 'all'
-                  ? 'bg-white text-slate-900 shadow-2xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              ทุกเครื่อง
-            </button>
-          </div>
-
-          {/* Compact Date Selector */}
-          <div className="flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-2 py-0.5">
-            <CalendarDays className="w-3 h-3 text-blue-600 shrink-0" />
-            <input
-              type="date"
-              aria-label="เลือกวันที่ตรวจสอบสถานะทุก 2 ชม."
-              value={selectedDate || todayYMD}
-              onChange={(e) => setSelectedDate(e.target.value || todayYMD)}
-              className="text-[10px] font-mono font-bold text-slate-800 bg-transparent focus:outline-none"
-            />
-            {!isTodaySelected && (
-              <button
-                type="button"
-                onClick={() => setSelectedDate(todayYMD)}
-                className="text-[9px] font-black px-1 py-0.5 rounded bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200"
-              >
-                วันนี้
-              </button>
-            )}
-          </div>
         </div>
       </div>
 
@@ -383,7 +321,7 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
                 <span className="text-[7.5px] sm:text-[9px] font-extrabold leading-none whitespace-nowrap truncate max-w-full">
                   {isChecked ? (
                     <span className="font-mono text-emerald-700">
-                      {scope === 'all' ? `${slot.checkedMachinesCount}/${totalMachines}` : slot.latestTime || 'ตรวจแล้ว'}
+                      {slot.latestTime || 'ตรวจแล้ว'}
                     </span>
                   ) : isDue ? (
                     <span className="text-orange-600">รอตรวจ</span>
