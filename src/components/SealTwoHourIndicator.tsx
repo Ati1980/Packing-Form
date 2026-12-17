@@ -2,10 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlarmClock,
   CalendarDays,
-  CheckCircle2,
+  Check,
   Clock,
   Cpu,
-  XCircle,
+  X,
 } from 'lucide-react';
 import { InspectionRecord } from '../types';
 import { MACHINES, MachineOption, getMachineShortLabel, isSameMachineName, pad, recordOk } from '../constants/packing';
@@ -275,89 +275,128 @@ export const SealTwoHourIndicatorCard: React.FC<SealTwoHourIndicatorProps> = ({
         </div>
       </div>
 
-      {/* Compact 12 x 2-Hour Indicator Strip (6 cols x 2 rows) */}
-      <div className="grid grid-cols-6 gap-1 sm:gap-1.5">
-        {summary.slots.map((slot) => {
-          const isChecked = slot.status === 'checked';
-          const isDue = slot.status === 'due';
-          const isMissed = slot.status === 'missed';
+      {/* 12 x 2-Hour Vibrant Colored Circles Timeline (2 rows of 6 on mobile, 1 row of 12 on md+) */}
+      <div className="pt-1 pb-0.5">
+        <div className="relative grid grid-cols-6 md:grid-cols-12 gap-x-1 gap-y-2.5 sm:gap-x-2 sm:gap-y-3 md:gap-1.5 lg:gap-2 pt-1.5 pb-0.5">
+          {/* Colorful Connecting Rail (single-row desktop/tablet) */}
+          <div
+            aria-hidden="true"
+            className="hidden md:block pointer-events-none absolute left-5 right-5 md:top-[24.5px] lg:top-[28.5px] h-[3.5px] rounded-full bg-gradient-to-r from-cyan-300/80 via-fuchsia-300/80 to-amber-300/80"
+          />
 
-          const cardStyle = isChecked
-            ? 'bg-emerald-50/90 border-emerald-300 text-emerald-950'
-            : isDue
-            ? 'bg-amber-50 border-amber-400 text-amber-950 ring-1 ring-amber-400/50'
-            : isMissed
-            ? 'bg-rose-50/90 border-rose-300 text-rose-950'
-            : 'bg-slate-50/80 border-slate-200/90 text-slate-500';
+          {summary.slots.map((slot) => {
+            const isChecked = slot.status === 'checked';
+            const isDue = slot.status === 'due';
+            const isMissed = slot.status === 'missed';
 
-          const shiftBorder = slot.isInActiveShift && !isDue ? 'ring-1 ring-blue-400/45' : '';
+            const circleStyle = isChecked
+              ? 'bg-gradient-to-br from-emerald-400 via-teal-500 to-cyan-500 text-white shadow-[0_6px_16px_-3px_rgba(16,185,129,0.58)] ring-2 ring-white'
+              : isDue
+              ? 'bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 text-white shadow-[0_8px_20px_-3px_rgba(249,115,22,0.65)] ring-[3px] ring-amber-200 scale-105'
+              : isMissed
+              ? 'bg-gradient-to-br from-rose-400 via-pink-500 to-fuchsia-600 text-white shadow-[0_6px_16px_-3px_rgba(244,63,94,0.52)] ring-2 ring-white'
+              : 'bg-gradient-to-br from-white via-sky-50 to-indigo-100/90 text-sky-400 border-2 border-dashed border-sky-300/90 shadow-xs';
 
-          const titleDetail = isChecked
-            ? `${slot.shortLabel} น. • มีการตรวจ\n` +
-              slot.records
-                .slice(0, 4)
-                .map((rec) => `${rec.machine} • ${rec.operator || '-'}`)
-                .join('\n')
-            : isDue
-            ? `รอบตรวจปัจจุบัน (${slot.shortLabel} น.) รอตรวจ • เหลือ ${summary.remainingMinutesInCurrentSlot} นาที`
-            : isMissed
-            ? `${slot.shortLabel} น. • ไม่ตรวจ (ไม่มีข้อมูล)`
-            : `${slot.shortLabel} น. • ยังไม่ถึงเวลา`;
+            const activeShiftRing =
+              slot.isInActiveShift && !isDue
+                ? 'ring-[2.5px] ring-indigo-400/80 ring-offset-1 ring-offset-white'
+                : '';
 
-          return (
-            <div
-              key={slot.slotIndex}
-              title={titleDetail}
-              className={`min-w-0 rounded-lg sm:rounded-xl border px-1 py-1 sm:px-2 sm:py-1 transition-all flex flex-col gap-0.5 ${cardStyle} ${shiftBorder}`}
-            >
-              {/* Top line: compact time + status icon */}
-              <div className="flex items-center justify-between gap-0.5 min-w-0">
-                <span className="font-mono text-[8.5px] sm:text-[10px] font-black tracking-tighter sm:tracking-tight whitespace-nowrap">
+            const timePillStyle = isChecked
+              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/90'
+              : isDue
+              ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white border-transparent shadow-xs shadow-orange-400/40'
+              : isMissed
+              ? 'bg-rose-50 text-rose-700 border-rose-200/90'
+              : 'bg-white/85 text-slate-500 border-slate-200/90';
+
+            const titleDetail = isChecked
+              ? `${slot.shortLabel} น. • มีการตรวจ\n` +
+                slot.records
+                  .slice(0, 4)
+                  .map((rec) => `${rec.machine} • ${rec.operator || '-'}`)
+                  .join('\n')
+              : isDue
+              ? `รอบตรวจปัจจุบัน (${slot.shortLabel} น.) รอตรวจ • เหลือ ${summary.remainingMinutesInCurrentSlot} นาที`
+              : isMissed
+              ? `${slot.shortLabel} น. • ไม่ตรวจ (ไม่มีข้อมูล)`
+              : `${slot.shortLabel} น. • ยังไม่ถึงเวลา`;
+
+            return (
+              <div
+                key={slot.slotIndex}
+                title={titleDetail}
+                className="group relative z-10 flex flex-col items-center gap-1 min-w-0 select-none"
+              >
+                {/* Glossy Colored Circle Orb */}
+                <div className="relative flex items-center justify-center">
+                  {isDue && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -inset-1 rounded-full bg-amber-400/45 animate-ping"
+                    />
+                  )}
+                  <div
+                    className={`relative w-9 h-9 sm:w-11 sm:h-11 md:w-10 md:h-10 lg:w-12 lg:h-12 rounded-full flex items-center justify-center transition-all duration-200 group-hover:scale-110 group-hover:-translate-y-0.5 ${circleStyle} ${activeShiftRing}`}
+                  >
+                    {/* Top glossy sheen highlight */}
+                    {slot.status !== 'upcoming' && (
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-2 top-1 h-1.5 sm:h-2 rounded-full bg-white/35 blur-[0.5px]"
+                      />
+                    )}
+
+                    {isChecked && <Check className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5.5 lg:h-5.5 stroke-[3] drop-shadow-xs" />}
+                    {isDue && <AlarmClock className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5.5 lg:h-5.5 stroke-[2.4] animate-pulse drop-shadow-xs" />}
+                    {isMissed && <X className="w-4 h-4 sm:w-5 sm:h-5 lg:w-5.5 lg:h-5.5 stroke-[3] drop-shadow-xs" />}
+                    {slot.status === 'upcoming' && <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-4.5 lg:h-4.5 stroke-[2.2]" />}
+
+                    {/* Out-of-spec alert dot */}
+                    {slot.hasFail && (
+                      <span
+                        title="พบค่าหลุดสเปค"
+                        className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-rose-500 ring-2 ring-white animate-pulse shadow-sm"
+                      />
+                    )}
+
+                    {/* Active shift badge */}
+                    {slot.isInActiveShift && (
+                      <span
+                        title={`กะ ${shift}`}
+                        className="absolute -bottom-1 -right-1 w-3.5 h-3.5 sm:w-4 sm:h-4 lg:w-[18px] lg:h-[18px] rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-white text-[7.5px] sm:text-[8.5px] lg:text-[9px] font-black flex items-center justify-center ring-2 ring-white shadow-sm"
+                      >
+                        {shift}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Time Pill */}
+                <span
+                  className={`px-1 sm:px-1.5 py-0.5 rounded-full border font-mono text-[8px] sm:text-[9.5px] font-black tracking-tight leading-none whitespace-nowrap transition-transform duration-200 group-hover:scale-105 ${timePillStyle}`}
+                >
                   {slot.compactLabel}
                 </span>
-                {isChecked && <CheckCircle2 className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-600 shrink-0" />}
-                {isDue && (
-                  <span className="relative flex h-1.5 w-1.5 sm:h-2 sm:w-2 shrink-0">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-500 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 sm:h-2 sm:w-2 bg-amber-600" />
-                  </span>
-                )}
-                {isMissed && <XCircle className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-rose-600 shrink-0" />}
-                {slot.status === 'upcoming' && <Clock className="w-2.5 h-2.5 text-slate-400 shrink-0" />}
-              </div>
 
-              {/* Bottom line: ultra-concise status */}
-              <div className="flex items-center justify-between gap-0.5 text-[7.5px] sm:text-[9px] font-bold leading-tight min-w-0">
-                {isChecked ? (
-                  <span className="font-mono text-emerald-700 truncate">
-                    {scope === 'all' ? (
-                      <>
-                        {slot.checkedMachinesCount}/{totalMachines}
-                        <span className="hidden sm:inline"> เครื่อง</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="hidden sm:inline">✔ </span>
-                        {slot.latestTime || '-'}
-                      </>
-                    )}
-                  </span>
-                ) : isDue ? (
-                  <span className="text-amber-800 truncate">รอตรวจ</span>
-                ) : isMissed ? (
-                  <span className="text-rose-700 truncate">ไม่ตรวจ</span>
-                ) : (
-                  <span className="text-slate-400 truncate">รอเวลา</span>
-                )}
-                {slot.hasFail ? (
-                  <span className="w-1 h-1 sm:w-1.5 sm:h-1.5 rounded-full bg-rose-500 shrink-0" title="พบค่าหลุดสเปค" />
-                ) : slot.isInActiveShift ? (
-                  <span className="text-[7px] sm:text-[8px] font-black text-blue-600 shrink-0">{shift}</span>
-                ) : null}
+                {/* Ultra-concise Status Caption */}
+                <span className="text-[7.5px] sm:text-[9px] font-extrabold leading-none whitespace-nowrap truncate max-w-full">
+                  {isChecked ? (
+                    <span className="font-mono text-emerald-700">
+                      {scope === 'all' ? `${slot.checkedMachinesCount}/${totalMachines}` : slot.latestTime || 'ตรวจแล้ว'}
+                    </span>
+                  ) : isDue ? (
+                    <span className="text-orange-600">รอตรวจ</span>
+                  ) : isMissed ? (
+                    <span className="text-rose-600">ไม่ตรวจ</span>
+                  ) : (
+                    <span className="text-slate-400 font-semibold">รอเวลา</span>
+                  )}
+                </span>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );
