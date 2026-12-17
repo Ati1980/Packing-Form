@@ -56,6 +56,7 @@ import {
   getLocalTodayYMD,
 } from '../../components/SealTwoHourIndicator';
 import DriveTagImage from '../../components/DriveTagImage';
+import ViewSwitcherTabs from '../../components/ViewSwitcherTabs';
 
 const DailyEventView = lazy(() => import('../../components/DailyEventView'));
 const SealHistoryView = lazy(() => import('../../components/SealHistoryView'));
@@ -1053,61 +1054,29 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
             />
 
             {/* View Switcher Tabs */}
-            <div
-              role="tablist"
-              aria-label="มุมมองบันทึกพารามิเตอร์"
-              className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={formSubTab === 'form'}
-                onClick={() => setFormSubTab('form')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-                  formSubTab === 'form'
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                    : 'text-slate-600 hover:bg-white/60'
-                }`}
-              >
-                <ClipboardEdit className="w-4 h-4 shrink-0" />
-                <span className="truncate">หน้ากรอกข้อมูล</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={formSubTab === 'history'}
-                onClick={() => setFormSubTab('history')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-                  formSubTab === 'history'
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                    : 'text-slate-600 hover:bg-white/60'
-                }`}
-              >
-                <History className="w-4 h-4 shrink-0" />
-                <span className="truncate">ประวัติล่าสุด</span>
-                <span
-                  className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
-                    formSubTab === 'history' ? 'bg-white/25 text-white' : 'bg-slate-200/90 text-slate-700'
-                  }`}
-                >
-                  {recentSealLogs.length}
-                </span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={formSubTab === 'dashboard'}
-                onClick={() => setFormSubTab('dashboard')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-                  formSubTab === 'dashboard'
-                    ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-                    : 'text-slate-600 hover:bg-white/60'
-                }`}
-              >
-                <GaugeCircle className="w-4 h-4 shrink-0" />
-                <span className="truncate">สถานะเครื่องจักร & แนวโน้ม</span>
-              </button>
-            </div>
+            <ViewSwitcherTabs
+              ariaLabel="มุมมองบันทึกพารามิเตอร์"
+              activeKey={formSubTab}
+              onChange={setFormSubTab}
+              tabs={[
+                {
+                  key: 'form',
+                  label: 'หน้ากรอกข้อมูล',
+                  icon: <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+                },
+                {
+                  key: 'history',
+                  label: 'ประวัติล่าสุด',
+                  icon: <History className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+                  badge: recentSealLogs.length,
+                },
+                {
+                  key: 'dashboard',
+                  label: 'สถานะเครื่องจักร & แนวโน้ม',
+                  icon: <GaugeCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+                },
+              ]}
+            />
 
             <div key={`form-sub-${formSubTab}`} className="animate-subtab-enter">
               {formSubTab === 'dashboard' && (

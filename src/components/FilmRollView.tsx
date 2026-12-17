@@ -20,6 +20,7 @@ import {
 import { Modern24HTimeInput, isValid24HTime, normalize24HOnBlur } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
 import DriveTagImage from './DriveTagImage';
+import ViewSwitcherTabs from './ViewSwitcherTabs';
 import {
   MACHINES,
   MachineOption,
@@ -727,61 +728,29 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
       </div>
 
       {/* View Switcher Tabs */}
-      <div
-        role="tablist"
-        aria-label="มุมมองบันทึกม้วนฟิล์ม"
-        className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filmSubTab === 'form'}
-          onClick={() => setFilmSubTab('form')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            filmSubTab === 'form'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <ClipboardEdit className="w-4 h-4 shrink-0" />
-          <span className="truncate">หน้ากรอกข้อมูล</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filmSubTab === 'history'}
-          onClick={() => setFilmSubTab('history')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            filmSubTab === 'history'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <History className="w-4 h-4 shrink-0" />
-          <span className="truncate">ประวัติล่าสุด</span>
-          <span
-            className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
-              filmSubTab === 'history' ? 'bg-white/25 text-white' : 'bg-slate-200/90 text-slate-700'
-            }`}
-          >
-            {filmRecords.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={filmSubTab === 'dashboard'}
-          onClick={() => setFilmSubTab('dashboard')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            filmSubTab === 'dashboard'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <TrendingUp className="w-4 h-4 shrink-0" />
-          <span className="truncate">แดชบอร์ดม้วนฟิล์ม</span>
-        </button>
-      </div>
+      <ViewSwitcherTabs
+        ariaLabel="มุมมองบันทึกม้วนฟิล์ม"
+        activeKey={filmSubTab}
+        onChange={setFilmSubTab}
+        tabs={[
+          {
+            key: 'form',
+            label: 'หน้ากรอกข้อมูล',
+            icon: <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+          {
+            key: 'history',
+            label: 'ประวัติล่าสุด',
+            icon: <History className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+            badge: filmRecords.length,
+          },
+          {
+            key: 'dashboard',
+            label: 'แดชบอร์ดม้วนฟิล์ม',
+            icon: <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+        ]}
+      />
 
       <div key={`film-sub-${filmSubTab}`} className="animate-subtab-enter">
         {filmSubTab === 'dashboard' && renderFilmDashboard()}

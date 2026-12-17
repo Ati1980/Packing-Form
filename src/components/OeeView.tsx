@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { DailyEventRecord, InspectionRecord } from '../types';
 import DeletePinModal from './DeletePinModal';
+import ViewSwitcherTabs from './ViewSwitcherTabs';
 import {
   OeeShiftIndicatorCard,
   computeOeeShiftSchedule,
@@ -784,61 +785,29 @@ const OeeView: React.FC<OeeViewProps> = ({
       />
 
       {/* View Switcher Tabs */}
-      <div
-        role="tablist"
-        aria-label="มุมมองบันทึก OEE"
-        className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 ${cardBg}`}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={oeeSubTab === 'form'}
-          onClick={() => setOeeSubTab('form')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            oeeSubTab === 'form'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <ClipboardEdit className="w-4 h-4 shrink-0" />
-          <span className="truncate">หน้ากรอกข้อมูล</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={oeeSubTab === 'history'}
-          onClick={() => setOeeSubTab('history')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            oeeSubTab === 'history'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <History className="w-4 h-4 shrink-0" />
-          <span className="truncate">ประวัติล่าสุด</span>
-          <span
-            className={`px-2 py-0.5 text-xs font-mono font-bold rounded-full transition-colors ${
-              oeeSubTab === 'history' ? 'bg-white/25 text-white' : 'bg-slate-200/90 text-slate-700'
-            }`}
-          >
-            {allOeeRecords.length}
-          </span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={oeeSubTab === 'dashboard'}
-          onClick={() => setOeeSubTab('dashboard')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            oeeSubTab === 'dashboard'
-              ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25'
-              : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <Activity className="w-4 h-4 shrink-0" />
-          <span className="truncate">รายงาน OEE</span>
-        </button>
-      </div>
+      <ViewSwitcherTabs
+        ariaLabel="มุมมองบันทึก OEE"
+        activeKey={oeeSubTab}
+        onChange={setOeeSubTab}
+        tabs={[
+          {
+            key: 'form',
+            label: 'หน้ากรอกข้อมูล',
+            icon: <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+          {
+            key: 'history',
+            label: 'ประวัติล่าสุด',
+            icon: <History className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+            badge: allOeeRecords.length,
+          },
+          {
+            key: 'dashboard',
+            label: 'รายงาน OEE',
+            icon: <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+        ]}
+      />
 
       <div key={`oee-sub-${oeeSubTab}`} className="animate-subtab-enter">
         {oeeSubTab === 'dashboard' && (

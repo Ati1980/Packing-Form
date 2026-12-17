@@ -37,6 +37,7 @@ import {
   analyzeOeeLocally,
   analyzeMachineLocally,
 } from '../services/localAiAnalyzer';
+import ViewSwitcherTabs from './ViewSwitcherTabs';
 
 const getMaintenanceInsights = (machineName: string, recs: InspectionRecord[]) => {
   const mRecs = recs.filter((r) => isSameMachineName(r.machine, machineName));
@@ -2145,48 +2146,28 @@ const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <div
-        role="tablist"
-        aria-label="มุมมองแดชบอร์ด"
-        className={`p-1.5 rounded-2xl backdrop-blur-2xl border shadow-glass glass-sheen grid grid-cols-3 gap-1.5 max-w-5xl mx-auto ${cardBg}`}
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={dashSubTab === 'stats'}
-          onClick={() => setDashSubTab('stats')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            dashSubTab === 'stats' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25' : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <ClipboardList className="w-4 h-4 shrink-0" />
-          <span className="truncate">สถิติการบันทึกข้อมูล</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={dashSubTab === 'machine'}
-          onClick={() => setDashSubTab('machine')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            dashSubTab === 'machine' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25' : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <GaugeCircle className="w-4 h-4 shrink-0" />
-          <span className="truncate">สถานะเครื่องจักร & แนวโน้ม</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={dashSubTab === 'overall'}
-          onClick={() => setDashSubTab('overall')}
-          className={`flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all duration-200 font-display ${
-            dashSubTab === 'overall' ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25' : 'text-slate-600 hover:bg-white/60'
-          }`}
-        >
-          <Activity className="w-4 h-4 shrink-0" />
-          <span className="truncate">รายงาน OEE</span>
-        </button>
-      </div>
+      <ViewSwitcherTabs
+        ariaLabel="มุมมองแดชบอร์ด"
+        activeKey={dashSubTab}
+        onChange={setDashSubTab}
+        tabs={[
+          {
+            key: 'stats',
+            label: 'สถิติการบันทึกข้อมูล',
+            icon: <ClipboardList className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+          {
+            key: 'machine',
+            label: 'สถานะเครื่องจักร & แนวโน้ม',
+            icon: <GaugeCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+          {
+            key: 'overall',
+            label: 'รายงาน OEE',
+            icon: <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+        ]}
+      />
 
       <div key={`dash-sub-${dashSubTab}`} className="animate-subtab-enter">
         {dashSubTab === 'stats' && renderDataEntryStatsDashboard()}

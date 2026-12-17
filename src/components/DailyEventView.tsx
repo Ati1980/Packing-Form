@@ -4,10 +4,12 @@ import {
   CalendarClock,
   CalendarDays,
   ChevronDown,
+  ClipboardEdit,
   Clock,
   CloudUpload,
   Factory,
   FileSpreadsheet,
+  History,
   Inbox,
   ListCheck,
   MessageSquare,
@@ -17,6 +19,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  TrendingUp,
   UserCheck,
   Wrench
 } from 'lucide-react';
@@ -29,6 +32,7 @@ import {
   normalize24HOnBlur
 } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
+import ViewSwitcherTabs from './ViewSwitcherTabs';
 import { isSameMachineName } from '../constants/packing';
 
 export interface EventMachineOption {
@@ -167,6 +171,8 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isSyncingFirebase, setIsSyncingFirebase] = useState<boolean>(false);
   const [pendingDeleteEvent, setPendingDeleteEvent] = useState<DailyEventRecord | null>(null);
+
+  const [eventSubTab, setEventSubTab] = useState<'form' | 'history' | 'dashboard'>('form');
 
   // Filters & actions for recorded table (Matches all 3 forms)
   const [filterYear, setFilterYear] = useState<string>('all');
@@ -408,8 +414,467 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
     showToast('ส่งออก Excel (CSV) สำเร็จ ✔');
   };
 
+  const renderFilterBar = () => (
+    <>
+      <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5`}>
+        <div>
+          <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
+          <select
+            value={filterYear}
+            onChange={e => {
+              const val = e.target.value;
+              setFilterYear(val);
+              if (val !== 'all' && filterDate && !filterDate.startsWith(val)) {
+                setFilterDate('');
+              }
+            }}
+            className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
+          >
+            <option value="all">All (ทุกปี)</option>
+            {availableYears.map(y => (
+              <option key={y} value={String(y)}>{y}</option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between mb-1">
+            <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
+            <button
+              type="button"
+              onClick={() => setFilterDate(filterDate ? '' : getTodayYMD())}
+              className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${
+                !filterDate
+                  ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
+                  : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              {!filterDate ? '✓ All (ทั้งหมด)' : 'All'}
+            </button>
+          </div>
+          <input
+            type="date"
+            value={filterDate}
+            onChange={e => setFilterDate(e.target.value)}
+            className="w-full text-xs font-mono font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
+          />
+        </div>
+
+        <div>
+          <label className="text-[10px] font-black text-slate-600 block mb-1">⚙️ เครื่องจักร / รายการ</label>
+          <select
+            value={filterMachine}
+            onChange={e => setFilterMachine(e.target.value)}
+            className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
+          >
+            <option value="all">{eventMachines.length === 1 ? 'All (ทั้งหมด)' : 'All (ทุกเครื่อง / 13 รายการ)'}</option>
+            {eventMachines.map(m => (
+              <option key={m.id} value={m.name === 'อื่นๆ' ? '__other__' : m.name}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="text-[10px] font-black text-slate-600 block mb-1">⏰ กะ (Shift)</label>
+          <select
+            value={filterShift}
+            onChange={e => setFilterShift(e.target.value)}
+            className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
+          >
+            <option value="all">All (ทุกกะ)</option>
+            <option value="A">กะ A</option>
+            <option value="B">กะ B</option>
+            <option value="C">กะ C</option>
+          </select>
+        </div>
+
+        <div>
+          <label className="text-[10px] font-black text-slate-600 block mb-1">👤 ผู้บันทึก (Operator)</label>
+          <select
+            value={filterOperator}
+            onChange={e => setFilterOperator(e.target.value)}
+            className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
+          >
+            <option value="all">All (ทุกคน)</option>
+            {operatorOptions.map(op => {
+              const ins = inspectors.find(i => i.name === op);
+              return (
+                <option key={op} value={op}>
+                  {ins ? `${ins.emoji} ${ins.name}` : op}
+                </option>
+              );
+            })}
+          </select>
+        </div>
+      </div>
+
+      {hasActiveFilters && (
+        <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl text-xs text-blue-800 font-bold">
+          <span>กำลังกรองข้อมูล (Matched: {filteredEvents.length})</span>
+          <button
+            type="button"
+            onClick={() => {
+              setFilterYear('all');
+              setFilterDate('');
+              setFilterMachine('all');
+              setFilterShift('all');
+              setFilterOperator('all');
+            }}
+            className="text-rose-600 hover:underline font-black"
+          >
+            ล้างตัวกรอง ✕
+          </button>
+        </div>
+      )}
+    </>
+  );
+
+  const renderEventDashboard = () => {
+    const totalCount = filteredEvents.length;
+    const avgDuration = totalCount > 0 ? Math.round(totalDowntimeMinutes / totalCount) : 0;
+    const shiftARows = filteredEvents.filter(ev => ev.shift === 'A');
+    const shiftBRows = filteredEvents.filter(ev => ev.shift === 'B');
+    const shiftCRows = filteredEvents.filter(ev => ev.shift === 'C');
+    const withSolutionCount = filteredEvents.filter(ev => Boolean(ev.solution && ev.solution.trim())).length;
+    const solutionPct = totalCount > 0 ? Math.round((withSolutionCount / totalCount) * 100) : 0;
+
+    const machineSummaryRows = eventMachines.map(m => {
+      const mRows =
+        m.name === 'อื่นๆ'
+          ? filteredEvents.filter(ev => !namedMachineSet.has(ev.machine))
+          : filteredEvents.filter(ev => isSameMachineName(ev.machine, m.name));
+      const totalMin = mRows.reduce((s, ev) => s + (Number(ev.durationMin) || 0), 0);
+      const latest = mRows[0];
+      return {
+        id: m.id,
+        name: m.name,
+        color: m.color,
+        count: mRows.length,
+        totalMin,
+        avgMin: mRows.length > 0 ? Math.round(totalMin / mRows.length) : 0,
+        shiftA: mRows.filter(ev => ev.shift === 'A').length,
+        shiftB: mRows.filter(ev => ev.shift === 'B').length,
+        shiftC: mRows.filter(ev => ev.shift === 'C').length,
+        pct: totalDowntimeMinutes > 0 ? Math.round((totalMin / totalDowntimeMinutes) * 100) : 0,
+        latestLabel: latest ? `${formatDateDMY(latest.eventDate)} ${latest.startTime || ''}` : '-',
+        latestOperator: latest?.operator || '-',
+      };
+    });
+
+    const operatorSummaryRows = operatorOptions.map(opName => {
+      const ins = inspectors.find(i => i.name === opName);
+      const opRows = filteredEvents.filter(ev => ev.operator === opName);
+      const totalMin = opRows.reduce((s, ev) => s + (Number(ev.durationMin) || 0), 0);
+      const solved = opRows.filter(ev => Boolean(ev.solution && ev.solution.trim())).length;
+      const latest = opRows[0];
+      return {
+        name: opName,
+        emoji: ins?.emoji || '👤',
+        count: opRows.length,
+        totalMin,
+        shiftA: opRows.filter(ev => ev.shift === 'A').length,
+        shiftB: opRows.filter(ev => ev.shift === 'B').length,
+        shiftC: opRows.filter(ev => ev.shift === 'C').length,
+        solved,
+        latestLabel: latest ? `${formatDateDMY(latest.eventDate)} ${latest.startTime || ''}` : '-',
+      };
+    });
+
+    const top10LongestEvents = [...filteredEvents]
+      .sort((a, b) => {
+        const diff = (Number(b.durationMin) || 0) - (Number(a.durationMin) || 0);
+        if (diff !== 0) return diff;
+        return String(b.eventDate || '').localeCompare(String(a.eventDate || ''));
+      })
+      .slice(0, 10);
+    const maxTopDuration = Math.max(1, Number(top10LongestEvents[0]?.durationMin) || 1);
+    const top10TotalMin = top10LongestEvents.reduce((s, ev) => s + (Number(ev.durationMin) || 0), 0);
+
+    return (
+      <section className="space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-1">
+          <div>
+            <h3 className="text-base font-bold text-slate-800 flex items-center gap-2 font-display">
+              <TrendingUp className="w-5 h-5 text-amber-600" />
+              <span>แดชบอร์ดสรุปเหตุการณ์ & เวลาหยุดเครื่อง (Downtime Analytics)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              วิเคราะห์จำนวนเหตุการณ์ ระยะเวลาหยุดเครื่องแยกตามเครื่องจักร กะการทำงาน และผู้บันทึก
+            </p>
+          </div>
+        </div>
+
+        {renderFilterBar()}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className={`backdrop-blur-2xl border border-amber-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="text-[11px] font-bold text-slate-500">⚠️ จำนวนเหตุการณ์ทั้งหมด</div>
+            <div className="text-2xl font-black font-mono text-amber-700 mt-1">
+              {totalCount.toLocaleString()} <span className="text-xs font-sans font-bold text-slate-500">ครั้ง</span>
+            </div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">จากข้อมูลทั้งหมดในระบบ {events.length} รายการ</div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-rose-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>⏱️ เวลาหยุดรวมทั้งหมด</span>
+              <span className="font-mono text-rose-700">เฉลี่ย {avgDuration} น./ครั้ง</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-rose-700 mt-1">
+              {totalDowntimeMinutes.toLocaleString()} <span className="text-xs font-sans font-bold text-slate-500">นาที</span>
+            </div>
+            <div className="text-[11px] font-semibold text-slate-500 mt-1">
+              ({Math.floor(totalDowntimeMinutes / 60)} ชม. {totalDowntimeMinutes % 60} นาที)
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-blue-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="text-[11px] font-bold text-slate-500">⏰ แยกตามกะการทำงาน</div>
+            <div className="grid grid-cols-3 gap-1.5 mt-1.5 text-center font-mono">
+              <div className="bg-blue-50/85 border border-blue-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-blue-700 font-bold">กะ A</div>
+                <div className="text-sm font-black text-blue-900">{shiftARows.length}</div>
+              </div>
+              <div className="bg-amber-50/85 border border-amber-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-amber-700 font-bold">กะ B</div>
+                <div className="text-sm font-black text-amber-900">{shiftBRows.length}</div>
+              </div>
+              <div className="bg-emerald-50/85 border border-emerald-200/80 rounded-lg py-1">
+                <div className="text-[9px] text-emerald-700 font-bold">กะ C</div>
+                <div className="text-sm font-black text-emerald-900">{shiftCRows.length}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className={`backdrop-blur-2xl border border-emerald-200/80 rounded-2xl p-4 shadow-glass glass-sheen glass-panel-hover ${cardBg}`}>
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500">
+              <span>🛠️ ระบุแนวทางแก้ไขแล้ว</span>
+              <span className="font-mono text-emerald-700">{solutionPct}%</span>
+            </div>
+            <div className="text-2xl font-black font-mono text-emerald-700 mt-1">
+              {withSolutionCount} <span className="text-xs font-sans font-bold text-slate-500">/ {totalCount} รายการ</span>
+            </div>
+            <div className="w-full h-2 bg-slate-100/80 rounded-full overflow-hidden mt-2">
+              <div className="h-full bg-emerald-500 transition-all duration-300" style={{ width: `${solutionPct}%` }} />
+            </div>
+          </div>
+        </div>
+
+        {/* Top 10 Longest Downtime Events Ranking Card */}
+        <div className={`backdrop-blur-xl border border-rose-200/90 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-rose-600 via-red-600 to-orange-600 text-white flex flex-wrap items-center justify-between gap-2">
+            <h4 className="text-xs sm:text-sm font-black font-display flex items-center gap-2">
+              <span>🏆 10 อันดับเหตุการณ์ที่หยุดซ่อมนานที่สุด</span>
+            </h4>
+            <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold">
+              <span className="bg-white/20 px-2.5 py-0.5 rounded-lg">Top {top10LongestEvents.length}</span>
+              {top10LongestEvents.length > 0 && (
+                <span className="bg-black/20 px-2.5 py-0.5 rounded-lg">
+                  รวม {top10TotalMin.toLocaleString()} นาที
+                </span>
+              )}
+            </div>
+          </div>
+
+          {top10LongestEvents.length === 0 ? (
+            <div className="py-10 px-4 text-center text-slate-500 bg-white/80">
+              <Inbox className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
+              <p className="text-xs font-bold text-slate-600">ยังไม่มีข้อมูลเหตุการณ์ตามเงื่อนไขที่เลือก</p>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-200/75 bg-white/85 backdrop-blur-md">
+              {top10LongestEvents.map((ev, index) => {
+                const dur = Number(ev.durationMin) || 0;
+                const pctOfMax = Math.max(4, Math.round((dur / maxTopDuration) * 100));
+                const m =
+                  eventMachines.find(item => isSameMachineName(item.name, ev.machine)) ||
+                  (eventMachines.length === 1 ? eventMachines[0] : undefined);
+                const rank = index + 1;
+                const rankBadgeClass =
+                  rank === 1
+                    ? 'bg-gradient-to-br from-rose-600 to-red-600 text-white shadow-sm shadow-rose-500/35 ring-2 ring-rose-200'
+                    : rank === 2
+                      ? 'bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-sm shadow-orange-500/30'
+                      : rank === 3
+                        ? 'bg-gradient-to-br from-amber-500 to-yellow-600 text-white shadow-sm shadow-amber-500/30'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200';
+
+                return (
+                  <div
+                    key={ev.id || `top-${index}`}
+                    className="p-3 sm:px-4 hover:bg-rose-50/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  >
+                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                      <div
+                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 mt-0.5 ${rankBadgeClass}`}
+                      >
+                        #{rank}
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-2xs whitespace-nowrap"
+                            style={{ backgroundColor: m?.color || '#64748b' }}
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                            {ev.machine}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold text-slate-700">
+                            {formatDateDMY(ev.eventDate)}
+                          </span>
+                          <span className="text-[11px] font-mono font-semibold text-slate-500">
+                            ({ev.startTime || '--:--'} – {ev.endTime || '--:--'})
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[10px] font-bold">
+                            กะ {ev.shift}
+                          </span>
+                          {ev.operator && (
+                            <span className="text-[11px] font-semibold text-slate-500 truncate">
+                              • {ev.operator}
+                            </span>
+                          )}
+                        </div>
+
+                        <p className="text-xs font-bold text-slate-800 break-words leading-snug">
+                          {ev.detail || '-'}
+                        </p>
+
+                        {ev.solution && ev.solution.trim() && (
+                          <p className="text-[11px] font-semibold text-emerald-700 break-words">
+                            <span className="font-bold">แนวทางแก้ไข:</span> {ev.solution}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="sm:w-44 shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between gap-1.5 pl-11 sm:pl-0">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono text-xs sm:text-sm font-black whitespace-nowrap">
+                          {dur.toLocaleString()} นาที
+                        </span>
+                        {dur >= 60 && (
+                          <span className="text-[10px] font-mono font-bold text-slate-500 whitespace-nowrap">
+                            ({Math.floor(dur / 60)} ชม. {dur % 60} น.)
+                          </span>
+                        )}
+                      </div>
+                      <div className="w-28 sm:w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            rank === 1
+                              ? 'bg-gradient-to-r from-rose-600 to-red-500'
+                              : rank <= 3
+                                ? 'bg-gradient-to-r from-orange-500 to-amber-500'
+                                : 'bg-rose-400'
+                          }`}
+                          style={{ width: `${pctOfMax}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-amber-600 via-orange-600 to-rose-600 text-white flex items-center justify-between">
+            <h4 className="text-xs sm:text-sm font-black font-display">⚙️ สรุปเวลาหยุดแยกตามเครื่องจักร / รายการ</h4>
+            <span className="text-[11px] font-mono bg-white/20 px-2.5 py-0.5 rounded-lg font-bold">{eventMachines.length} รายการ</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 text-[11px] font-black border-b border-slate-300">
+                  <th className="py-2.5 px-3 border-r border-slate-200">เครื่องจักร / รายการ</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">จำนวน (ครั้ง)</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">หยุดรวม (นาที)</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">เฉลี่ย (น.)</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ A</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ B</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 text-right">กะ C</th>
+                  <th className="py-2.5 px-3 border-r border-slate-200 min-w-[110px]">สัดส่วนเวลาหยุด</th>
+                  <th className="py-2.5 px-3 text-center">เหตุการณ์ล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {machineSummaryRows.map(row => (
+                  <tr key={row.id} className="hover:bg-amber-50/40 even:bg-slate-50/60">
+                    <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: row.color }} />
+                        {row.name}
+                      </span>
+                    </td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-amber-700">{row.count}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-rose-700">{row.totalMin.toLocaleString()}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-slate-600">{row.avgMin}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{row.shiftA}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{row.shiftB}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{row.shiftC}</td>
+                    <td className="py-2 px-3 border-r border-slate-200">
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div className="h-full bg-rose-500 rounded-full" style={{ width: `${row.pct}%` }} />
+                        </div>
+                        <span className="text-[10px] font-mono font-bold text-slate-600 w-8 text-right">{row.pct}%</span>
+                      </div>
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">{row.latestLabel}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className={`backdrop-blur-xl border border-slate-300 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className="px-4 py-3 bg-gradient-to-r from-indigo-700 to-blue-700 text-white flex items-center justify-between">
+            <h4 className="text-xs sm:text-sm font-black font-display">👤 สรุปการบันทึกเหตุการณ์แยกตามผู้ปฏิบัติงาน</h4>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-700 text-[11px] font-black border-b border-slate-300">
+                  <th className="py-2 px-3 border-r border-slate-200">ผู้บันทึก</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">จำนวน (ครั้ง)</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">หยุดรวม (นาที)</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">กะ A</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">กะ B</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">กะ C</th>
+                  <th className="py-2 px-3 border-r border-slate-200 text-right">ระบุวิธีแก้ไข</th>
+                  <th className="py-2 px-3 text-center">บันทึกล่าสุด</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200/75 bg-white/82 backdrop-blur-md">
+                {operatorSummaryRows.map(op => (
+                  <tr key={op.name} className="hover:bg-blue-50/40 even:bg-slate-50/60">
+                    <td className="py-2 px-3 border-r border-slate-200 font-bold text-slate-800 whitespace-nowrap">
+                      {op.emoji} {op.name}
+                    </td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-black text-amber-700">{op.count}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono font-bold text-rose-700">{op.totalMin.toLocaleString()}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{op.shiftA}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{op.shiftB}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono">{op.shiftC}</td>
+                    <td className="py-2 px-3 border-r border-slate-200 text-right font-mono text-emerald-700 font-bold">{op.solved}</td>
+                    <td className="py-2 px-3 text-center font-mono text-[11px] text-slate-600 whitespace-nowrap">{op.latestLabel}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    );
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="w-full space-y-5">
       {/* Header Banner */}
       <section className={`rounded-3xl backdrop-blur-2xl border p-4 sm:p-5 glass-sheen ${cardBg}`}>
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -446,8 +911,37 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
         </div>
       </section>
 
-      {/* Main Entry Form */}
-      <form onSubmit={handleSubmitEvent} className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-6 space-y-5 ${cardBg}`}>
+      {/* View Switcher Tabs */}
+      <ViewSwitcherTabs
+        ariaLabel="มุมมองบันทึกเหตุการณ์รายวัน"
+        activeKey={eventSubTab}
+        onChange={setEventSubTab}
+        tabs={[
+          {
+            key: 'form',
+            label: 'หน้ากรอกข้อมูล',
+            icon: <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+          {
+            key: 'history',
+            label: 'ประวัติล่าสุด',
+            icon: <History className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+            badge: events.length,
+          },
+          {
+            key: 'dashboard',
+            label: 'แดชบอร์ดเหตุการณ์',
+            icon: <TrendingUp className="w-3.5 h-3.5 sm:w-4 sm:h-4" />,
+          },
+        ]}
+      />
+
+      <div key={`event-sub-${eventSubTab}`} className="animate-subtab-enter">
+        {eventSubTab === 'dashboard' && renderEventDashboard()}
+
+        {/* Main Entry Form */}
+        {eventSubTab === 'form' && (
+          <form onSubmit={handleSubmitEvent} className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-6 space-y-5 ${cardBg}`}>
         {/* 1. Common Info: Date, Operator, Shift, Duration (Same as 3 forms) */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Date */}
@@ -812,10 +1306,12 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
             <span>ล้างค่าฟอร์ม</span>
           </button>
         </div>
-      </form>
+        </form>
+        )}
 
-      {/* Saved Events Section */}
-      <section className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-6 space-y-4 ${cardBg}`}>
+        {/* Saved Events Section */}
+        {eventSubTab === 'history' && (
+          <section className={`rounded-3xl backdrop-blur-xl border p-4 sm:p-6 space-y-4 ${cardBg}`}>
         {/* Summary & Actions Header */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -877,118 +1373,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
         </div>
 
         {/* Filter Bar (Matches all 3 forms: Year, Date, Machine, Shift, Operator) */}
-        <div className={`backdrop-blur-xl border rounded-2xl p-3 shadow-glass ${cardBg} grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5`}>
-          <div>
-            <label className="text-[10px] font-black text-slate-600 block mb-1">🗓️ ปี (Year)</label>
-            <select
-              value={filterYear}
-              onChange={e => {
-                const val = e.target.value;
-                setFilterYear(val);
-                if (val !== 'all' && filterDate && !filterDate.startsWith(val)) {
-                  setFilterDate('');
-                }
-              }}
-              className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
-            >
-              <option value="all">All (ทุกปี)</option>
-              {availableYears.map(y => (
-                <option key={y} value={String(y)}>{y}</option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1">
-              <label className="text-[10px] font-black text-slate-600 block">📅 วันที่ (Date)</label>
-              <button
-                type="button"
-                onClick={() => setFilterDate(filterDate ? '' : getTodayYMD())}
-                className={`text-[9px] font-black px-1.5 py-0.5 rounded border transition ${
-                  !filterDate
-                    ? 'bg-blue-600 text-white border-blue-700 shadow-xs'
-                    : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-                }`}
-              >
-                {!filterDate ? '✓ All (ทั้งหมด)' : 'All'}
-              </button>
-            </div>
-            <input
-              type="date"
-              value={filterDate}
-              onChange={e => setFilterDate(e.target.value)}
-              className="w-full text-xs font-mono font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
-            />
-          </div>
-
-          <div>
-            <label className="text-[10px] font-black text-slate-600 block mb-1">⚙️ เครื่องจักร / รายการ</label>
-            <select
-              value={filterMachine}
-              onChange={e => setFilterMachine(e.target.value)}
-              className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
-            >
-              <option value="all">{eventMachines.length === 1 ? 'All (ทั้งหมด)' : 'All (ทุกเครื่อง / 13 รายการ)'}</option>
-              {eventMachines.map(m => (
-                <option key={m.id} value={m.name === 'อื่นๆ' ? '__other__' : m.name}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[10px] font-black text-slate-600 block mb-1">⏰ กะ (Shift)</label>
-            <select
-              value={filterShift}
-              onChange={e => setFilterShift(e.target.value)}
-              className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
-            >
-              <option value="all">All (ทุกกะ)</option>
-              <option value="A">กะ A</option>
-              <option value="B">กะ B</option>
-              <option value="C">กะ C</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-[10px] font-black text-slate-600 block mb-1">👤 ผู้บันทึก (Operator)</label>
-            <select
-              value={filterOperator}
-              onChange={e => setFilterOperator(e.target.value)}
-              className="w-full text-xs font-bold border border-slate-200 rounded-xl p-2 bg-white text-slate-900"
-            >
-              <option value="all">All (ทุกคน)</option>
-              {operatorOptions.map(op => {
-                const ins = inspectors.find(i => i.name === op);
-                return (
-                  <option key={op} value={op}>
-                    {ins ? `${ins.emoji} ${ins.name}` : op}
-                  </option>
-                );
-              })}
-            </select>
-          </div>
-        </div>
-
-        {hasActiveFilters && (
-          <div className="flex items-center justify-between bg-blue-50 border border-blue-200 px-3 py-1.5 rounded-xl text-xs text-blue-800 font-bold">
-            <span>กำลังกรองข้อมูล (Matched: {filteredEvents.length})</span>
-            <button
-              type="button"
-              onClick={() => {
-                setFilterYear('all');
-                setFilterDate('');
-                setFilterMachine('all');
-                setFilterShift('all');
-                setFilterOperator('all');
-              }}
-              className="text-rose-600 hover:underline font-black"
-            >
-              ล้างตัวกรอง ✕
-            </button>
-          </div>
-        )}
+        {renderFilterBar()}
 
         {/* Table */}
         <div className="overflow-x-auto rounded-2xl border border-slate-200/90 bg-white">
@@ -1083,7 +1468,9 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
             </tbody>
           </table>
         </div>
-      </section>
+          </section>
+        )}
+      </div>
 
       <DeletePinModal
         isOpen={Boolean(pendingDeleteEvent)}
