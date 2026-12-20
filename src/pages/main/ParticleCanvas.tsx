@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 
-export type ParticleTheme = 'cyan' | 'pink';
+export type ParticleTheme = 'cyan' | 'pink' | 'blue' | 'brown';
 
 export interface ParticleCanvasHandle {
   spawnParticles: (x: number, y: number, theme: ParticleTheme) => void;
@@ -23,6 +23,8 @@ interface Particle {
 const PALETTES: Record<ParticleTheme, string[]> = {
   cyan: ['#22d3ee', '#38bdf8', '#6366f1', '#a5f3fc', '#ffffff'],
   pink: ['#f472b6', '#c084fc', '#fb7185', '#fdba74', '#ffffff'],
+  blue: ['#38bdf8', '#3b82f6', '#1d4ed8', '#67e8f9', '#ffffff'],
+  brown: ['#fbbf24', '#f59e0b', '#b45309', '#fed7aa', '#ffffff'],
 };
 
 function drawStar(

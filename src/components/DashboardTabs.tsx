@@ -37,7 +37,7 @@ import {
   analyzeOeeLocally,
   analyzeMachineLocally,
 } from '../services/localAiAnalyzer';
-import ViewSwitcherTabs from './ViewSwitcherTabs';
+import ViewSwitcherTabs, { ViewSwitcherTheme } from './ViewSwitcherTabs';
 
 const getMaintenanceInsights = (machineName: string, recs: InspectionRecord[]) => {
   const mRecs = recs.filter((r) => isSameMachineName(r.machine, machineName));
@@ -1647,6 +1647,7 @@ interface DashboardViewProps {
   textMuted: string;
   machines?: MachineOption[];
   inspectors?: InspectorOption[];
+  themeTone?: ViewSwitcherTheme;
 }
 
 const DashboardView: React.FC<DashboardViewProps> = ({
@@ -1680,6 +1681,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
   textMuted,
   machines = MACHINES,
   inspectors = INSPECTORS,
+  themeTone = 'default',
 }) => {
   const [aiModeStats, setAiModeStats] = useState(false);
   const [aiStatsLoading, setAiStatsLoading] = useState(false);
@@ -2150,6 +2152,7 @@ const DashboardView: React.FC<DashboardViewProps> = ({
         ariaLabel="มุมมองแดชบอร์ด"
         activeKey={dashSubTab}
         onChange={setDashSubTab}
+        theme={themeTone}
         tabs={[
           {
             key: 'stats',

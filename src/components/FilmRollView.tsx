@@ -20,7 +20,7 @@ import {
 import { Modern24HTimeInput, isValid24HTime, normalize24HOnBlur } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
 import DriveTagImage from './DriveTagImage';
-import ViewSwitcherTabs from './ViewSwitcherTabs';
+import ViewSwitcherTabs, { ViewSwitcherTheme } from './ViewSwitcherTabs';
 import {
   MACHINES,
   MachineOption,
@@ -62,6 +62,7 @@ export interface FilmRollViewProps {
   targetSheetName?: string;
   sheetSubtitle?: string;
   inspectors?: InspectorOption[];
+  themeTone?: ViewSwitcherTheme;
 }
 
 const FilmRollView: React.FC<FilmRollViewProps> = ({
@@ -84,6 +85,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
   targetSheetName,
   sheetSubtitle,
   inspectors = INSPECTORS,
+  themeTone = 'default',
 }) => {
   const [filmMachine, setFilmMachine] = useState<number>(() => defaultMachineId ?? machines[0]?.id ?? 1);
   const [filmOperator, setFilmOperator] = useState<string>(defaultOperator || '');
@@ -732,6 +734,7 @@ const FilmRollView: React.FC<FilmRollViewProps> = ({
         ariaLabel="มุมมองบันทึกม้วนฟิล์ม"
         activeKey={filmSubTab}
         onChange={setFilmSubTab}
+        theme={themeTone}
         tabs={[
           {
             key: 'form',

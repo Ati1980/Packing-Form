@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { DailyEventRecord, InspectionRecord } from '../types';
 import DeletePinModal from './DeletePinModal';
-import ViewSwitcherTabs from './ViewSwitcherTabs';
+import ViewSwitcherTabs, { ViewSwitcherTheme } from './ViewSwitcherTabs';
 import {
   OeeShiftIndicatorCard,
   computeOeeShiftSchedule,
@@ -137,6 +137,7 @@ export interface OeeViewProps {
   inputBg: string;
   machines?: MachineOption[];
   inspectors?: InspectorOption[];
+  themeTone?: ViewSwitcherTheme;
 }
 
 const OeeView: React.FC<OeeViewProps> = ({
@@ -178,6 +179,7 @@ const OeeView: React.FC<OeeViewProps> = ({
   inputBg,
   machines = MACHINES,
   inspectors = INSPECTORS,
+  themeTone = 'default',
 }) => {
   const [speed, setSpeed] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -789,6 +791,7 @@ const OeeView: React.FC<OeeViewProps> = ({
         ariaLabel="มุมมองบันทึก OEE"
         activeKey={oeeSubTab}
         onChange={setOeeSubTab}
+        theme={themeTone}
         tabs={[
           {
             key: 'form',

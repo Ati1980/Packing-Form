@@ -7,15 +7,18 @@ export interface ViewSwitcherTabItem<T extends string = string> {
   badge?: number | string;
 }
 
+export type ViewSwitcherTheme = 'default' | 'blue' | 'brown';
+
 interface ViewSwitcherTabsProps<T extends string = string> {
   ariaLabel: string;
   activeKey: T;
   onChange: (key: T) => void;
   tabs: ViewSwitcherTabItem<T>[];
   className?: string;
+  theme?: ViewSwitcherTheme;
 }
 
-const TAB_TONES = [
+const DEFAULT_TAB_TONES = [
   {
     active:
       'bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 text-white shadow-[0_8px_22px_-4px_rgba(14,165,233,0.58)] ring-2 ring-white/85 scale-[1.01]',
@@ -48,25 +51,114 @@ const TAB_TONES = [
   },
 ] as const;
 
+const BLUE_TAB_TONES = [
+  {
+    active:
+      'bg-gradient-to-r from-cyan-500 via-sky-500 to-blue-600 text-white shadow-[0_8px_22px_-4px_rgba(14,165,233,0.58)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-sky-800 border border-sky-200/90 hover:bg-gradient-to-r hover:from-cyan-50 hover:to-sky-100/90 hover:border-sky-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-sky-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-cyan-400 to-blue-500 text-white shadow-sm shadow-sky-400/40',
+    badgeActive: 'bg-white text-sky-600 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-cyan-500 to-blue-500 text-white shadow-sm shadow-sky-400/35',
+  },
+  {
+    active:
+      'bg-gradient-to-r from-blue-600 via-blue-500 to-indigo-600 text-white shadow-[0_8px_22px_-4px_rgba(37,99,235,0.55)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-blue-800 border border-blue-200/90 hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-100/90 hover:border-blue-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-sm shadow-blue-400/40',
+    badgeActive: 'bg-white text-blue-600 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-blue-500 to-indigo-600 text-white shadow-sm shadow-blue-400/35',
+  },
+  {
+    active:
+      'bg-gradient-to-r from-sky-500 via-indigo-500 to-cyan-500 text-white shadow-[0_8px_22px_-4px_rgba(59,130,246,0.55)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-indigo-800 border border-indigo-200/90 hover:bg-gradient-to-r hover:from-sky-50 hover:to-cyan-100/90 hover:border-cyan-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-cyan-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-sky-500 to-cyan-500 text-white shadow-sm shadow-cyan-400/40',
+    badgeActive: 'bg-white text-indigo-600 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow-sm shadow-indigo-400/35',
+  },
+] as const;
+
+const BROWN_TAB_TONES = [
+  {
+    active:
+      'bg-gradient-to-r from-amber-500 via-orange-500 to-amber-700 text-white shadow-[0_8px_22px_-4px_rgba(217,119,6,0.58)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-amber-900 border border-amber-200/90 hover:bg-gradient-to-r hover:from-amber-50 hover:to-orange-100/90 hover:border-amber-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-amber-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-amber-400 to-orange-600 text-white shadow-sm shadow-amber-400/40',
+    badgeActive: 'bg-white text-amber-700 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-sm shadow-amber-400/35',
+  },
+  {
+    active:
+      'bg-gradient-to-r from-orange-600 via-amber-700 to-amber-900 text-white shadow-[0_8px_22px_-4px_rgba(180,83,9,0.58)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-amber-950 border border-orange-200/90 hover:bg-gradient-to-r hover:from-orange-50 hover:to-amber-100/90 hover:border-orange-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-orange-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-orange-500 to-amber-800 text-white shadow-sm shadow-orange-400/40',
+    badgeActive: 'bg-white text-orange-800 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-orange-500 to-amber-800 text-white shadow-sm shadow-orange-400/35',
+  },
+  {
+    active:
+      'bg-gradient-to-r from-yellow-500 via-amber-600 to-orange-600 text-white shadow-[0_8px_22px_-4px_rgba(234,88,12,0.55)] ring-2 ring-white/85 scale-[1.01]',
+    inactive:
+      'bg-white/92 text-amber-900 border border-yellow-300/80 hover:bg-gradient-to-r hover:from-yellow-50 hover:to-amber-100/90 hover:border-amber-300 hover:-translate-y-0.5 hover:shadow-md hover:shadow-amber-500/15',
+    iconActive: 'bg-white/25 text-white shadow-inner',
+    iconInactive: 'bg-gradient-to-br from-yellow-500 to-amber-700 text-white shadow-sm shadow-amber-400/40',
+    badgeActive: 'bg-white text-amber-800 shadow-sm',
+    badgeInactive: 'bg-gradient-to-r from-yellow-500 to-amber-700 text-white shadow-sm shadow-amber-400/35',
+  },
+] as const;
+
+const WRAPPER_THEMES: Record<ViewSwitcherTheme, { outer: string; inner: string }> = {
+  default: {
+    outer:
+      'bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-amber-400 shadow-[0_14px_34px_-10px_rgba(168,85,247,0.44),0_6px_16px_-6px_rgba(6,182,212,0.3)]',
+    inner: 'bg-gradient-to-r from-sky-50/95 via-fuchsia-50/95 to-amber-50/95',
+  },
+  blue: {
+    outer:
+      'bg-gradient-to-r from-cyan-400 via-blue-500 to-indigo-600 shadow-[0_14px_34px_-10px_rgba(37,99,235,0.48),0_6px_16px_-6px_rgba(14,165,233,0.34)]',
+    inner: 'bg-gradient-to-r from-cyan-50/95 via-sky-50/95 to-blue-50/95',
+  },
+  brown: {
+    outer:
+      'bg-gradient-to-r from-amber-400 via-orange-500 to-amber-800 shadow-[0_14px_34px_-10px_rgba(180,83,9,0.48),0_6px_16px_-6px_rgba(245,158,11,0.34)]',
+    inner: 'bg-gradient-to-r from-amber-50/95 via-orange-50/95 to-yellow-50/95',
+  },
+};
+
 export function ViewSwitcherTabs<T extends string>({
   ariaLabel,
   activeKey,
   onChange,
   tabs,
   className = '',
+  theme = 'default',
 }: ViewSwitcherTabsProps<T>) {
+  const palette =
+    theme === 'blue' ? BLUE_TAB_TONES : theme === 'brown' ? BROWN_TAB_TONES : DEFAULT_TAB_TONES;
+  const wrapper = WRAPPER_THEMES[theme];
+
   return (
     <div
-      className={`p-[2.5px] rounded-[22px] bg-gradient-to-r from-cyan-400 via-fuchsia-500 to-amber-400 shadow-[0_14px_34px_-10px_rgba(168,85,247,0.44),0_6px_16px_-6px_rgba(6,182,212,0.3)] transition-all duration-300 ${className}`}
+      className={`p-[2.5px] rounded-[22px] transition-all duration-300 ${wrapper.outer} ${className}`}
     >
       <div
         role="tablist"
         aria-label={ariaLabel}
-        className="p-1.5 sm:p-2 rounded-[19.5px] bg-gradient-to-r from-sky-50/95 via-fuchsia-50/95 to-amber-50/95 backdrop-blur-xl grid grid-cols-3 gap-1.5 sm:gap-2.5"
+        className={`p-1.5 sm:p-2 rounded-[19.5px] backdrop-blur-xl grid grid-cols-3 gap-1.5 sm:gap-2.5 ${wrapper.inner}`}
       >
         {tabs.map((tab, idx) => {
           const isActive = activeKey === tab.key;
-          const tone = TAB_TONES[idx % TAB_TONES.length];
+          const tone = palette[idx % palette.length];
           return (
             <button
               key={tab.key}

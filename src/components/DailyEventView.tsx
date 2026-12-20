@@ -32,7 +32,7 @@ import {
   normalize24HOnBlur
 } from './Modern24HTimeInput';
 import DeletePinModal from './DeletePinModal';
-import ViewSwitcherTabs from './ViewSwitcherTabs';
+import ViewSwitcherTabs, { ViewSwitcherTheme } from './ViewSwitcherTabs';
 import { isSameMachineName } from '../constants/packing';
 
 export interface EventMachineOption {
@@ -107,6 +107,7 @@ interface DailyEventViewProps {
   isBackingUpSheet?: boolean;
   targetSheetName?: string;
   sheetSubtitle?: string;
+  themeTone?: ViewSwitcherTheme;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -156,7 +157,8 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
   isSyncingSheet = false,
   isBackingUpSheet = false,
   targetSheetName,
-  sheetSubtitle
+  sheetSubtitle,
+  themeTone = 'default',
 }) => {
   const [eventMachine, setEventMachine] = useState<string>(eventMachines[0].name);
   const [otherMachineText, setOtherMachineText] = useState<string>('');
@@ -916,6 +918,7 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
         ariaLabel="มุมมองบันทึกเหตุการณ์รายวัน"
         activeKey={eventSubTab}
         onChange={setEventSubTab}
+        theme={themeTone}
         tabs={[
           {
             key: 'form',

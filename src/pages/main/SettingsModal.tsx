@@ -18,9 +18,9 @@ export interface PortalConfig {
 export type MachineConfigs = Record<MachineId, PortalConfig>;
 
 export const DEFAULT_PORTAL_CONFIG: PortalConfig = {
-  FORM_1_TITLE: 'Demer',
+  FORM_1_TITLE: 'Demerara',
   FORM_1_URL: '/demer',
-  FORM_2_TITLE: 'ไลน์ 1 Kg (No.1-7)',
+  FORM_2_TITLE: 'ไลน์ 1 KG. (No.1-7)',
   FORM_2_URL: '/1kg',
 };
 

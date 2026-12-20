@@ -686,15 +686,15 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
 
   const activeMachineObj = MACHINES.find((m) => m.id === selectedMachine) || MACHINES[0];
 
-  const appBg = 'bg-pink-50 text-slate-800';
-  const navbarBg = 'bg-white/85 border-white/85 shadow-glass glass-sheen mobile-nav-glass';
-  const cardBg = 'bg-white/88 border-white/85 shadow-glass glass-panel';
+  const appBg = 'bg-sky-50 text-slate-800';
+  const navbarBg = 'bg-white/88 border-sky-100/90 shadow-glass glass-sheen mobile-nav-glass';
+  const cardBg = 'bg-white/90 border-sky-100/85 shadow-glass glass-panel';
   const subCardBg =
-    'bg-white/80 border-white/80 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]';
+    'bg-white/85 border-sky-100/80 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]';
   const inputBg =
-    'bg-white/92 border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-cyan-500/35 focus:border-cyan-500 shadow-inner';
+    'bg-white/95 border-slate-200/85 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-blue-500/35 focus:border-blue-500 shadow-inner';
   const textMuted = 'text-slate-500';
-  const navDockBg = 'bg-white/75 border-white/80 backdrop-blur-xl';
+  const navDockBg = 'bg-sky-50/75 border-sky-100/90 backdrop-blur-xl';
 
   const line1KgRecords = useMemo(
     () => records.filter((r) => !isDemerMachineName(r.machine ?? (r as any)['เครื่องจักร'] ?? '')),
@@ -743,28 +743,28 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
-      {/* Background Image (compressed pink-smoke-bg.webp ~31KB) */}
+      {/* Background Image (vibrant blue geometric backdrop) */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 pointer-events-none bg-cover bg-center bg-no-repeat animate-glass-bg"
-        style={{ backgroundImage: "url('./assets/aistudio/pink-smoke-bg.webp')" }}
+        style={{ backgroundImage: "url('./assets/aistudio/hex-blue-bg.webp')" }}
       />
-      {/* Subtle Atmospheric Glass Scrim & Desktop Ambient Orbs */}
+      {/* Luminous Youthful Blue Glass Scrim & Desktop Ambient Orbs */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-br from-pink-50/15 via-white/10 to-sky-50/15"
-      />
-      <div
-        aria-hidden="true"
-        className="hidden md:block fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-pink-300/25 blur-3xl animate-glass-orb"
+        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-br from-sky-100/35 via-white/20 to-blue-100/35"
       />
       <div
         aria-hidden="true"
-        className="hidden md:block fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-purple-300/22 blur-3xl animate-glass-orb-alt"
+        className="hidden md:block fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-cyan-300/28 blur-3xl animate-glass-orb"
       />
       <div
         aria-hidden="true"
-        className="hidden md:block fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-sky-300/22 blur-3xl animate-glass-orb"
+        className="hidden md:block fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-blue-400/24 blur-3xl animate-glass-orb-alt"
+      />
+      <div
+        aria-hidden="true"
+        className="hidden md:block fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-sky-300/26 blur-3xl animate-glass-orb"
       />
 
       <div className="max-w-7xl mx-auto min-h-screen flex flex-col pb-24 md:pb-10 relative z-10">
@@ -784,8 +784,8 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 }}
                 title="กลับหน้าหลัก"
                 aria-label="กลับหน้าหลัก Smart Packing"
-                className="relative w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-blue-500/25 ring-2 ring-white/80 transition-transform duration-300 hover:scale-105 active:scale-95 shrink-0"
-                style={{ background: 'linear-gradient(135deg, #3498db 0%, #6366f1 55%, #8e44ad 100%)' }}
+                className="relative w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-blue-500/30 ring-2 ring-white/85 transition-transform duration-300 hover:scale-105 active:scale-95 shrink-0"
+                style={{ background: 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 55%, #1d4ed8 100%)' }}
               >
                 <Factory className="w-6 h-6 text-white drop-shadow-sm" />
               </a>
@@ -799,7 +799,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                       <span
                         className="bg-clip-text text-transparent pr-0.5"
                         style={{
-                          backgroundImage: 'linear-gradient(120deg, #0284c7 0%, #6366f1 50%, #ec4899 100%)',
+                          backgroundImage: 'linear-gradient(120deg, #06b6d4 0%, #2563eb 52%, #1d4ed8 100%)',
                         }}
                       >
                         Form
@@ -913,7 +913,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                     left: `${navIndicatorStyle.left}px`,
                     width: `${navIndicatorStyle.width}px`,
                     opacity: navIndicatorStyle.opacity,
-                    background: 'linear-gradient(to right, #3498db, #8e44ad)',
+                    background: 'linear-gradient(to right, #0ea5e9, #2563eb, #4338ca)',
                   }}
                 />
               </nav>
@@ -922,13 +922,13 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 type="button"
                 onClick={onBackToMain}
                 title="กลับหน้าหลัก"
-                className="group relative overflow-hidden cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-white/85 bg-white/85 text-slate-700 hover:text-white hover:border-indigo-400/70 text-xs font-bold shadow-sm hover:shadow-lg hover:shadow-indigo-500/30 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-95 active:translate-y-0 transition-all duration-300 ease-out"
+                className="group relative overflow-hidden cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-sky-200/85 bg-white/90 text-slate-700 hover:text-white hover:border-blue-400/70 text-xs font-bold shadow-sm hover:shadow-lg hover:shadow-blue-500/30 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-95 active:translate-y-0 transition-all duration-300 ease-out"
               >
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ease-out bg-gradient-to-r from-[#3498db] via-indigo-600 to-[#8e44ad]"
+                  className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ease-out bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600"
                 />
-                <Home className="relative z-10 w-3.5 h-3.5 text-indigo-600 group-hover:text-white group-hover:scale-110 group-hover:-translate-x-0.5 transition-all duration-300" />
+                <Home className="relative z-10 w-3.5 h-3.5 text-blue-600 group-hover:text-white group-hover:scale-110 group-hover:-translate-x-0.5 transition-all duration-300" />
                 <span className="relative z-10 hidden sm:inline">หน้าหลัก</span>
               </button>
             </div>
@@ -1058,6 +1058,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
               ariaLabel="มุมมองบันทึกพารามิเตอร์"
               activeKey={formSubTab}
               onChange={setFormSubTab}
+              theme="blue"
               tabs={[
                 {
                   key: 'form',
@@ -1235,7 +1236,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                           onClick={() => setShiftType('12h')}
                           className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl text-xs font-semibold border transition-all duration-200 active:scale-[0.98] font-display ${
                             shiftType === '12h'
-                              ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white border-transparent shadow-md shadow-purple-500/25'
+                              ? 'bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 text-white border-transparent shadow-md shadow-blue-500/25'
                               : 'bg-slate-50/90 text-slate-600 border-slate-200 hover:bg-white'
                           }`}
                         >
@@ -1803,7 +1804,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                        className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-cyan-500 via-blue-600 to-indigo-600 hover:brightness-110 text-white font-bold text-xs sm:text-sm shadow-lg shadow-blue-500/35 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                       >
                         <Save className="w-4 h-4" /> บันทึก
                       </button>
@@ -1862,6 +1863,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 cardBg={cardBg}
                 inputBg={inputBg}
                 machines={MACHINES}
+                themeTone="blue"
               />
             </Suspense>
           </main>
@@ -1892,6 +1894,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 backupProgressText={filmBackupProgress}
                 targetSheetName="FilmRoll_logs_1Kg"
                 sheetSubtitle="อัปโหลดรูปป้าย Tag เข้า Google Drive + บันทึก/ดึงประวัติจากชีต FilmRoll_logs_1Kg อัตโนมัติ (ประหยัดโควต้า Firebase)"
+                themeTone="blue"
               />
             </Suspense>
           </main>
@@ -1922,6 +1925,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 isBackingUpSheet={isBackingUpEvents}
                 targetSheetName="Downtime_log_1KG"
                 sheetSubtitle="บันทึกและดึงประวัติเหตุการณ์/เวลาหยุดเครื่อง ไลน์ 1 Kg จากชีต Downtime_log_1KG อัตโนมัติ"
+                themeTone="blue"
               />
             </Suspense>
           </main>
@@ -1963,6 +1967,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
                 inputBg={inputBg}
                 textMuted={textMuted}
                 machines={MACHINES}
+                themeTone="blue"
               />
             </Suspense>
           </main>
@@ -2075,7 +2080,7 @@ export default function Line1KgPage({ onBackToMain }: Line1KgPageProps) {
               left: `${mobileNavIndicatorStyle.left}px`,
               width: `${mobileNavIndicatorStyle.width}px`,
               opacity: mobileNavIndicatorStyle.opacity,
-              background: 'linear-gradient(to right, #3498db, #8e44ad)',
+              background: 'linear-gradient(to right, #0ea5e9, #2563eb, #4338ca)',
             }}
           />
         </nav>

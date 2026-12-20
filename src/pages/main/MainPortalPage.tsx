@@ -10,15 +10,19 @@ import {
 
 const STORAGE_KEY = 'packing_1kg_portal_config_v2';
 const LEGACY_STORAGE_KEY = 'packing_1kg_portal_config_v1';
-const PREVIOUS_DEFAULT_TITLE_1 = 'บันทึกตรวจเช็คเครื่องจักร (AM)';
+const PREVIOUS_DEFAULT_TITLES_1 = [
+  'บันทึกตรวจเช็คเครื่องจักร (AM)',
+  'Demer',
+];
 const PREVIOUS_DEFAULT_TITLES_2 = [
   'บันทึกเหตุขัดข้อง (Downtime)',
   'ไลน์ 1 Kg (No.1-No.7)',
+  'ไลน์ 1 Kg (No.1-7)',
 ];
 
 function normalizeLoadedMachine(raw?: Partial<PortalConfig>): PortalConfig {
   const merged = { ...DEFAULT_PORTAL_CONFIG, ...(raw || {}) };
-  if (merged.FORM_1_TITLE === PREVIOUS_DEFAULT_TITLE_1) {
+  if (PREVIOUS_DEFAULT_TITLES_1.includes(merged.FORM_1_TITLE)) {
     merged.FORM_1_TITLE = DEFAULT_PORTAL_CONFIG.FORM_1_TITLE;
   }
   if (PREVIOUS_DEFAULT_TITLES_2.includes(merged.FORM_2_TITLE)) {
@@ -189,18 +193,20 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
 
   const handleSelectMachine = (machine: MachineId) => {
     setActiveMachine(machine);
-    showToast(`เลือกเครื่องจักร ${MACHINE_LABELS[machine]} (1 Kg)`, machine === 'rovema' ? 'cyan' : 'pink');
+    showToast(`เลือกเครื่องจักร ${MACHINE_LABELS[machine]} (1 Kg)`, machine === 'hayssen' ? 'cyan' : 'brown');
   };
 
   const config = configs[activeMachine];
   const form2Parts = splitFormTitle(config.FORM_2_TITLE);
 
   const toastDotClass =
-    toastState.theme === 'cyan'
-      ? 'w-3 h-3 rounded-full shrink-0 bg-gradient-to-r from-cyan-400 to-indigo-500 shadow-sm'
-      : toastState.theme === 'pink'
-        ? 'w-3 h-3 rounded-full shrink-0 bg-gradient-to-r from-pink-400 to-purple-500 shadow-sm'
-        : 'w-3 h-3 rounded-full shrink-0 bg-slate-400 shadow-sm';
+    toastState.theme === 'blue' || toastState.theme === 'cyan'
+      ? 'w-3 h-3 rounded-full shrink-0 bg-gradient-to-r from-cyan-400 to-blue-600 shadow-sm'
+      : toastState.theme === 'brown'
+        ? 'w-3 h-3 rounded-full shrink-0 bg-gradient-to-r from-amber-400 via-orange-500 to-amber-800 shadow-sm'
+        : toastState.theme === 'pink'
+          ? 'w-3 h-3 rounded-full shrink-0 bg-gradient-to-r from-pink-400 to-purple-500 shadow-sm'
+          : 'w-3 h-3 rounded-full shrink-0 bg-slate-400 shadow-sm';
 
   return (
     <div
@@ -251,9 +257,9 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
           onMouseLeave={handleCardMouseLeave}
           className="glass-card relative rounded-[2rem] p-6 text-center sm:p-10"
         >
-          <div className="mx-auto mb-5 flex h-18 w-18 items-center justify-center rounded-3xl border border-white/70 bg-gradient-to-br from-sky-400/30 via-indigo-400/25 to-pink-400/30 shadow-lg backdrop-blur-md sm:h-22 sm:w-22 dark:border-white/25">
+          <div className="mx-auto mb-5 flex h-18 w-18 items-center justify-center rounded-3xl border border-white/70 bg-gradient-to-br from-sky-400/30 via-amber-200/25 to-amber-500/35 shadow-lg backdrop-blur-md sm:h-22 sm:w-22 dark:border-white/25">
             <svg
-              className="h-14 w-14 text-indigo-700 sm:h-16 sm:w-16 dark:text-cyan-300"
+              className="h-14 w-14 text-sky-800 sm:h-16 sm:w-16 dark:text-amber-300"
               viewBox="0 0 64 64"
               fill="none"
               xmlns="http://www.w3.org/2000/svg"
@@ -262,17 +268,17 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
               <defs>
                 <linearGradient id="machBodyGrad" x1="10" y1="14" x2="54" y2="56" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.28" />
-                  <stop offset="50%" stopColor="#6366f1" stopOpacity="0.22" />
-                  <stop offset="100%" stopColor="#ec4899" stopOpacity="0.28" />
+                  <stop offset="52%" stopColor="#fbbf24" stopOpacity="0.22" />
+                  <stop offset="100%" stopColor="#b45309" stopOpacity="0.28" />
                 </linearGradient>
                 <linearGradient id="machAccentGrad" x1="14" y1="8" x2="50" y2="56" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#0284c7" />
-                  <stop offset="55%" stopColor="#4f46e5" />
-                  <stop offset="100%" stopColor="#db2777" />
+                  <stop offset="55%" stopColor="#d97706" />
+                  <stop offset="100%" stopColor="#92400e" />
                 </linearGradient>
                 <linearGradient id="pouchFillGrad" x1="20" y1="35" x2="38" y2="53" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.9" />
-                  <stop offset="100%" stopColor="#e0e7ff" stopOpacity="0.7" />
+                  <stop offset="0%" stopColor="#ffffff" stopOpacity="0.92" />
+                  <stop offset="100%" stopColor="#fef3c7" stopOpacity="0.72" />
                 </linearGradient>
               </defs>
 
@@ -309,15 +315,15 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
                 strokeWidth="1.5"
               />
               <circle cx="45.8" cy="31.5" r="1.1" fill="#10b981" />
-              <circle cx="49.2" cy="31.5" r="1.1" fill="#ec4899" />
+              <circle cx="49.2" cy="31.5" r="1.1" fill="#f59e0b" />
 
               {/* Rear film roll & web path */}
               <circle
                 cx="12"
                 cy="21"
                 r="4.5"
-                fill="#ec4899"
-                fillOpacity="0.25"
+                fill="#f59e0b"
+                fillOpacity="0.28"
                 stroke="currentColor"
                 strokeWidth="2"
               />
@@ -410,15 +416,15 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
             </svg>
           </div>
 
-          <h1 className="mb-2 bg-gradient-to-r from-sky-600 via-indigo-600 to-pink-500 bg-clip-text text-2xl font-bold tracking-tight text-transparent sm:text-4xl dark:from-cyan-300 dark:via-indigo-300 dark:to-pink-400">
+          <h1 className="mb-2 bg-gradient-to-r from-sky-600 via-amber-600 to-amber-800 bg-clip-text text-2xl font-bold tracking-tight text-transparent sm:text-4xl dark:from-sky-300 dark:via-amber-300 dark:to-orange-400">
             ระบบบันทึกแบบฟอร์ม
           </h1>
-          <div className="mb-3.5 inline-flex items-center rounded-full bg-gradient-to-r from-cyan-400 via-indigo-400 to-pink-400 p-[1.5px] shadow-[0_8px_24px_-4px_rgba(99,102,241,0.28)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-4px_rgba(236,72,153,0.34)]">
+          <div className="mb-3.5 inline-flex items-center rounded-full bg-gradient-to-r from-sky-400 via-amber-400 to-amber-600 p-[1.5px] shadow-[0_8px_24px_-4px_rgba(217,119,6,0.25)] transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_-4px_rgba(217,119,6,0.34)]">
             <div className="inline-flex items-center gap-2.5 rounded-full bg-white/85 px-4 py-1.5 backdrop-blur-xl dark:bg-slate-900/80">
-              <span className="bg-gradient-to-r from-sky-600 via-indigo-600 to-pink-600 bg-clip-text text-sm font-bold tracking-wide text-transparent sm:text-base dark:from-cyan-300 dark:via-indigo-200 dark:to-pink-300">
+              <span className="bg-gradient-to-r from-sky-700 via-amber-700 to-amber-900 bg-clip-text text-sm font-bold tracking-wide text-transparent sm:text-base dark:from-sky-300 dark:via-amber-200 dark:to-orange-300">
                 เครื่องบรรจุ
               </span>
-              <span className="rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-pink-500 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white shadow-sm">
+              <span className="rounded-full bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white shadow-sm">
                 1 Kg
               </span>
             </div>
@@ -427,16 +433,16 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
           <div className="mb-7 flex flex-wrap items-center justify-center gap-3 sm:mb-9">
             {(['hayssen', 'rovema'] as MachineId[]).map((machine) => {
               const isSelected = activeMachine === machine;
-              const isRovema = machine === 'rovema';
-              const borderGrad = isRovema
+              const isHayssen = machine === 'hayssen';
+              const borderGrad = isHayssen
                 ? 'from-cyan-400 via-sky-500 to-indigo-500'
-                : 'from-pink-400 via-fuchsia-500 to-violet-500';
-              const activeFillGrad = isRovema
+                : 'from-amber-400 via-amber-600 to-amber-800';
+              const activeFillGrad = isHayssen
                 ? 'bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600'
-                : 'bg-gradient-to-r from-pink-500 via-fuchsia-500 to-violet-600';
-              const activeGlow = isRovema
+                : 'bg-gradient-to-r from-amber-500 via-amber-600 to-amber-800';
+              const activeGlow = isHayssen
                 ? 'shadow-[0_10px_26px_-4px_rgba(14,165,233,0.48)]'
-                : 'shadow-[0_10px_26px_-4px_rgba(236,72,153,0.48)]';
+                : 'shadow-[0_10px_26px_-4px_rgba(217,119,6,0.48)]';
 
               return (
                 <button
@@ -475,18 +481,18 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-6">
             <a
               href="/1kg"
-              onClick={(e) => handleNavigateHero(e, config.FORM_2_TITLE, 'pink', onOpen1Kg)}
-              className="hero-btn btn-theme-2 group flex min-h-[175px] flex-col justify-between rounded-3xl p-6 text-left text-white focus:outline-none focus:ring-4 focus:ring-pink-300/60"
+              onClick={(e) => handleNavigateHero(e, config.FORM_2_TITLE, 'blue', onOpen1Kg)}
+              className="hero-btn btn-theme-1 group flex min-h-[175px] flex-col justify-between rounded-3xl p-6 text-left text-white focus:outline-none focus:ring-4 focus:ring-sky-300/60"
             >
               <img
-                src="./assets/aistudio/pink-smoke-bg.webp"
+                src="./assets/aistudio/hex-blue-bg.webp"
                 alt=""
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-60 transition-transform duration-500 group-hover:scale-110 select-none"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55 transition-transform duration-500 group-hover:scale-110 select-none"
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-pink-500/68 via-fuchsia-600/58 to-rose-600/74"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-sky-500/72 via-blue-600/66 to-indigo-700/78"
               />
               <div className="relative z-10 mb-5 flex w-full items-start justify-between">
                 <div className="flex h-13 w-13 items-center justify-center rounded-2xl border border-white/40 bg-white/25 p-3 shadow-inner transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-12">
@@ -505,17 +511,17 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-3">
                   <span className="leading-tight">
-                    <span className="block bg-gradient-to-r from-white via-pink-100 to-amber-100 bg-clip-text text-2xl font-extrabold tracking-wide text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)] sm:text-3xl">
+                    <span className="block bg-gradient-to-r from-white via-sky-100 to-cyan-100 bg-clip-text text-2xl font-extrabold tracking-wide text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)] sm:text-3xl">
                       {form2Parts.main}
                     </span>
                     {form2Parts.sub && (
-                      <span className="mt-0.5 block text-sm font-semibold tracking-wide text-pink-50/90 sm:text-base">
+                      <span className="mt-0.5 block text-sm font-semibold tracking-wide text-sky-50/90 sm:text-base">
                         {form2Parts.sub}
                       </span>
                     )}
                   </span>
                   <svg
-                    className="h-6 w-6 shrink-0 text-pink-100 opacity-95 transition-transform duration-300 group-hover:translate-x-1.5"
+                    className="h-6 w-6 shrink-0 text-cyan-100 opacity-95 transition-transform duration-300 group-hover:translate-x-1.5"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.5"
@@ -529,18 +535,20 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
 
             <a
               href="/demer"
-              onClick={(e) => handleNavigateHero(e, config.FORM_1_TITLE, 'cyan', onOpenDemer)}
-              className="hero-btn btn-theme-1 group flex min-h-[175px] flex-col justify-between rounded-3xl p-6 text-left text-white focus:outline-none focus:ring-4 focus:ring-sky-300/60"
+              onClick={(e) => handleNavigateHero(e, config.FORM_1_TITLE, 'brown', onOpenDemer)}
+              className="hero-btn btn-theme-2 group flex min-h-[175px] flex-col justify-between rounded-3xl p-6 text-left text-white focus:outline-none focus:ring-4 focus:ring-amber-300/60"
             >
-              <img
-                src="./assets/aistudio/hex-blue-bg.webp"
-                alt=""
+              <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55 transition-transform duration-500 group-hover:scale-110 select-none"
+                className="pointer-events-none absolute -top-10 -right-10 h-40 w-40 rounded-full bg-yellow-300/35 blur-2xl transition-transform duration-500 group-hover:scale-125"
               />
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-sky-500/70 via-blue-600/60 to-indigo-700/75"
+                className="pointer-events-none absolute -bottom-10 -left-10 h-36 w-36 rounded-full bg-orange-400/30 blur-2xl transition-transform duration-500 group-hover:scale-125"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 bg-gradient-to-br from-amber-500/78 via-amber-700/72 to-amber-950/86"
               />
               <div className="relative z-10 mb-5 flex w-full items-start justify-between">
                 <div className="flex h-13 w-13 items-center justify-center rounded-2xl border border-white/40 bg-white/25 p-3 shadow-inner transition-transform duration-300 group-hover:scale-110 group-hover:rotate-6">
@@ -558,11 +566,11 @@ export default function MainPortalPage({ onOpenDemer, onOpen1Kg }: MainPortalPag
               </div>
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="bg-gradient-to-r from-white via-cyan-100 to-amber-100 bg-clip-text text-2xl leading-tight font-extrabold tracking-wide text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)] sm:text-3xl">
+                  <span className="bg-gradient-to-r from-white via-amber-100 to-orange-100 bg-clip-text text-2xl leading-tight font-extrabold tracking-wide text-transparent drop-shadow-[0_2px_10px_rgba(255,255,255,0.35)] sm:text-3xl">
                     {config.FORM_1_TITLE}
                   </span>
                   <svg
-                    className="h-6 w-6 shrink-0 text-cyan-100 opacity-95 transition-transform duration-300 group-hover:translate-x-1.5"
+                    className="h-6 w-6 shrink-0 text-amber-100 opacity-95 transition-transform duration-300 group-hover:translate-x-1.5"
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.5"

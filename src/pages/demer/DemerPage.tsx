@@ -704,15 +704,15 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
 
   const activeMachineObj = DEMER_MACHINES.find((m) => m.id === selectedMachine) || DEMER_MACHINES[0];
 
-  const appBg = 'bg-sky-50 text-slate-800';
-  const navbarBg = 'bg-white/85 border-white/85 shadow-glass glass-sheen mobile-nav-glass';
-  const cardBg = 'bg-white/88 border-white/85 shadow-glass glass-panel';
+  const appBg = 'bg-amber-50 text-slate-800';
+  const navbarBg = 'bg-white/88 border-amber-200/75 shadow-glass glass-sheen mobile-nav-glass';
+  const cardBg = 'bg-white/90 border-amber-100/90 shadow-glass glass-panel';
   const subCardBg =
-    'bg-white/80 border-white/80 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]';
+    'bg-white/85 border-amber-100/80 text-slate-900 shadow-[inset_0_1px_0_rgba(255,255,255,0.85)]';
   const inputBg =
-    'bg-white/92 border-slate-200/80 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-cyan-500/35 focus:border-cyan-500 shadow-inner';
+    'bg-white/95 border-amber-200/80 text-slate-900 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-amber-500/35 focus:border-amber-600 shadow-inner';
   const textMuted = 'text-slate-500';
-  const navDockBg = 'bg-white/75 border-white/80 backdrop-blur-xl';
+  const navDockBg = 'bg-amber-50/80 border-amber-200/75 backdrop-blur-xl';
 
   const demerRecords = useMemo(
     () => records.filter((r) => isDemerMachineName(r.machine ?? (r as any)['เครื่องจักร'] ?? '')),
@@ -761,31 +761,37 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
 
   return (
     <div className={`min-h-screen ${appBg} font-sans relative overflow-x-hidden transition-colors duration-300`}>
-      {/* Background Image (compressed hex-blue-bg.webp ~33KB with async decode & high priority) */}
-      <img
-        src="./assets/aistudio/hex-blue-bg.webp"
-        alt=""
-        aria-hidden="true"
-        fetchPriority="high"
-        decoding="async"
-        className="fixed inset-0 z-0 w-full h-full object-cover pointer-events-none select-none"
-      />
-      {/* Subtle Atmospheric Glass Scrim & Desktop Ambient Orbs */}
+      {/* Luminous Youthful Caramel-Brown Mesh Background */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 z-0 pointer-events-none bg-gradient-to-br from-sky-50/15 via-white/10 to-cyan-50/15"
+        className="fixed inset-0 z-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 12% 14%, rgba(251, 191, 36, 0.34) 0%, transparent 45%), radial-gradient(circle at 88% 22%, rgba(234, 88, 12, 0.22) 0%, transparent 48%), radial-gradient(circle at 52% 88%, rgba(180, 83, 9, 0.22) 0%, transparent 50%), linear-gradient(135deg, #fffbeb 0%, #fef3c7 42%, #ffedd5 75%, #fde68a 100%)',
+        }}
+      />
+      {/* Subtle Geometric Caramel Grid Pattern */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 pointer-events-none opacity-[0.22]"
+        style={{
+          backgroundImage:
+            'radial-gradient(rgba(180, 83, 9, 0.35) 1px, transparent 1px)',
+          backgroundSize: '22px 22px',
+        }}
+      />
+      {/* Desktop Warm Caramel Ambient Orbs */}
+      <div
+        aria-hidden="true"
+        className="hidden md:block fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-amber-300/32 blur-3xl animate-glass-orb"
       />
       <div
         aria-hidden="true"
-        className="hidden md:block fixed -top-24 -left-24 w-96 h-96 rounded-full pointer-events-none z-0 bg-sky-300/20 blur-3xl animate-glass-orb"
+        className="hidden md:block fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-orange-300/26 blur-3xl animate-glass-orb-alt"
       />
       <div
         aria-hidden="true"
-        className="hidden md:block fixed top-1/3 -right-28 w-[28rem] h-[28rem] rounded-full pointer-events-none z-0 bg-cyan-300/20 blur-3xl animate-glass-orb-alt"
-      />
-      <div
-        aria-hidden="true"
-        className="hidden md:block fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-blue-200/20 blur-3xl animate-glass-orb"
+        className="hidden md:block fixed -bottom-24 left-1/3 w-80 h-80 rounded-full pointer-events-none z-0 bg-amber-600/20 blur-3xl animate-glass-orb"
       />
 
       <div className="max-w-7xl mx-auto min-h-screen flex flex-col pb-24 md:pb-10 relative z-10">
@@ -805,18 +811,18 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 }}
                 title="กลับหน้าหลัก"
                 aria-label="กลับหน้าหลัก Packing Form"
-                className="relative w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-blue-500/25 ring-2 ring-white/80 transition-transform duration-300 group-hover:scale-105 hover:brightness-110 shrink-0"
-                style={{ background: 'linear-gradient(135deg, #3498db 0%, #6366f1 55%, #8e44ad 100%)' }}
+                className="relative w-11 h-11 md:w-12 md:h-12 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-amber-700/30 ring-2 ring-white/85 transition-transform duration-300 group-hover:scale-105 hover:brightness-110 shrink-0"
+                style={{ background: 'linear-gradient(135deg, #f59e0b 0%, #b45309 55%, #78350f 100%)' }}
               >
                 <Factory className="w-6 h-6 text-white drop-shadow-sm" />
               </a>
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h1 className="relative overflow-hidden inline-flex items-baseline gap-1.5 py-0.5 text-base sm:text-lg md:text-[21px] font-extrabold font-brand tracking-tight leading-none truncate transition-transform duration-200 group-hover:translate-x-0.5">
-                    <span className="bg-gradient-to-r from-slate-900 via-blue-700 to-indigo-700 bg-clip-text text-transparent">
+                    <span className="bg-gradient-to-r from-amber-950 via-amber-800 to-orange-700 bg-clip-text text-transparent">
                       Demer
                     </span>
-                    <span className="font-brand-sub font-bold tracking-tight bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 bg-clip-text text-transparent">
+                    <span className="font-brand-sub font-bold tracking-tight bg-gradient-to-r from-amber-500 via-orange-600 to-amber-800 bg-clip-text text-transparent">
                       Packing Form
                     </span>
                     <span
@@ -825,12 +831,12 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                     />
                     <span
                       aria-hidden="true"
-                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-sky-500 via-indigo-500 to-purple-500 animate-brand-bar"
+                      className="absolute left-0 right-0 bottom-0 h-[2px] rounded-full bg-gradient-to-r from-amber-400 via-orange-500 to-amber-800 animate-brand-bar"
                     />
                   </h1>
                 </div>
-                <p className="text-[11px] md:text-xs font-semibold text-slate-500 leading-tight mt-0.5 truncate">
-                  ระบบควบคุม OEE และคุณภาพเครื่องบรรจุ 1Kg
+                <p className="text-[11px] md:text-xs font-semibold text-amber-800/75 leading-tight mt-0.5 truncate">
+                  ระบบควบคุม OEE และคุณภาพเครื่องบรรจุ Demer
                 </p>
               </div>
             </div>
@@ -848,7 +854,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                     icon: (
                       <ClipboardEdit
                         className={`w-3.5 h-3.5 transition-colors duration-300 ${
-                          targetNavKey === 'form' ? 'text-white' : 'text-blue-600'
+                          targetNavKey === 'form' ? 'text-white' : 'text-amber-700'
                         }`}
                       />
                     ),
@@ -932,7 +938,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                     left: `${navIndicatorStyle.left}px`,
                     width: `${navIndicatorStyle.width}px`,
                     opacity: navIndicatorStyle.opacity,
-                    background: 'linear-gradient(to right, #3498db, #8e44ad)',
+                    background: 'linear-gradient(to right, #f59e0b, #c2410c, #78350f)',
                   }}
                 />
               </nav>
@@ -941,13 +947,13 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 type="button"
                 onClick={onBackToMain}
                 title="กลับหน้าหลัก"
-                className="group relative overflow-hidden cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-white/85 bg-white/85 text-slate-700 hover:text-white hover:border-indigo-400/70 text-xs font-bold shadow-sm hover:shadow-lg hover:shadow-indigo-500/30 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-95 active:translate-y-0 transition-all duration-300 ease-out"
+                className="group relative overflow-hidden cursor-pointer flex items-center gap-1.5 px-3.5 py-2 rounded-2xl border border-amber-200/85 bg-white/90 text-slate-700 hover:text-white hover:border-amber-500/70 text-xs font-bold shadow-sm hover:shadow-lg hover:shadow-amber-600/30 hover:-translate-y-0.5 hover:scale-[1.03] active:scale-95 active:translate-y-0 transition-all duration-300 ease-out"
               >
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ease-out bg-gradient-to-r from-[#3498db] via-indigo-600 to-[#8e44ad]"
+                  className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 ease-out bg-gradient-to-r from-amber-500 via-orange-600 to-amber-800"
                 />
-                <Home className="relative z-10 w-3.5 h-3.5 text-indigo-600 group-hover:text-white group-hover:scale-110 group-hover:-translate-x-0.5 transition-all duration-300" />
+                <Home className="relative z-10 w-3.5 h-3.5 text-amber-700 group-hover:text-white group-hover:scale-110 group-hover:-translate-x-0.5 transition-all duration-300" />
                 <span className="relative z-10 hidden sm:inline">หน้าหลัก</span>
               </button>
             </div>
@@ -986,9 +992,9 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5 justify-between md:justify-end">
-                  <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-100/90 border border-slate-200/80 shadow-inner">
-                    <Clock className="w-3.5 h-3.5 text-blue-600" />
-                    <span className="font-mono text-xs font-semibold text-slate-700 tracking-tight">
+                  <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50/90 border border-amber-200/80 shadow-inner">
+                    <Clock className="w-3.5 h-3.5 text-amber-700" />
+                    <span className="font-mono text-xs font-semibold text-amber-950 tracking-tight">
                       <LiveClock />
                     </span>
                   </div>
@@ -1077,6 +1083,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
               ariaLabel="มุมมองบันทึกพารามิเตอร์"
               activeKey={formSubTab}
               onChange={setFormSubTab}
+              theme="brown"
               tabs={[
                 {
                   key: 'form',
@@ -1148,12 +1155,12 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-5">
                   {/* Card 1: Shift & Operator & Machine Selector */}
                   <div className={`rounded-3xl backdrop-blur-xl border p-5 sm:p-6 flex flex-col gap-5 ${cardBg}`}>
-                    <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200/70">
-                      <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-amber-200/60">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
                         <UserCheck className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-xs sm:text-sm font-bold tracking-wider uppercase text-blue-600 font-display">
+                        <h3 className="text-xs sm:text-sm font-bold tracking-wider uppercase text-amber-800 font-display">
                           SHIFT & OPERATOR SELECTION
                         </h3>
                         <p className="text-[11px] text-slate-500 font-medium">เลือกเครื่องจักร กะการทำงาน และผู้ตรวจสอบ</p>
@@ -1243,7 +1250,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                           onClick={() => setShiftType('8h')}
                           className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl text-xs font-semibold border transition-all duration-200 active:scale-[0.98] font-display ${
                             shiftType === '8h'
-                              ? 'bg-gradient-to-r from-blue-600 to-cyan-600 text-white border-transparent shadow-md shadow-blue-500/25'
+                              ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white border-transparent shadow-md shadow-amber-500/25'
                               : 'bg-slate-50/90 text-slate-600 border-slate-200 hover:bg-white'
                           }`}
                         >
@@ -1255,7 +1262,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                           onClick={() => setShiftType('12h')}
                           className={`flex items-center justify-center gap-1.5 py-2.5 px-2.5 rounded-2xl text-xs font-semibold border transition-all duration-200 active:scale-[0.98] font-display ${
                             shiftType === '12h'
-                              ? 'bg-gradient-to-r from-purple-600 to-pink-600 text-white border-transparent shadow-md shadow-purple-500/25'
+                              ? 'bg-gradient-to-r from-amber-700 to-amber-950 text-white border-transparent shadow-md shadow-amber-800/30'
                               : 'bg-slate-50/90 text-slate-600 border-slate-200 hover:bg-white'
                           }`}
                         >
@@ -1273,7 +1280,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                         <span className="text-rose-500">*</span>
                       </label>
                       <div className="relative">
-                        <div className="pointer-events-none absolute inset-y-0 left-0 pl-3.5 flex items-center text-blue-600">
+                        <div className="pointer-events-none absolute inset-y-0 left-0 pl-3.5 flex items-center text-amber-700">
                           <UserCheck className="w-4 h-4" />
                         </div>
                         <select
@@ -1371,12 +1378,12 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
 
                   {/* Card 2: Thermal, Time & QC Parameters */}
                   <div className={`lg:col-span-2 rounded-3xl backdrop-blur-xl border p-5 sm:p-6 flex flex-col gap-5 ${cardBg}`}>
-                    <div className="flex items-center gap-2.5 pb-3 border-b border-slate-200/70">
-                      <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center shrink-0">
+                    <div className="flex items-center gap-2.5 pb-3 border-b border-amber-200/60">
+                      <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-800 flex items-center justify-center shrink-0">
                         <Gauge className="w-4 h-4" />
                       </div>
                       <div>
-                        <h3 className="text-xs sm:text-sm font-bold tracking-wider uppercase text-indigo-600 font-display">
+                        <h3 className="text-xs sm:text-sm font-bold tracking-wider uppercase text-amber-800 font-display">
                           TEMP. & TIME PARAMETERS
                         </h3>
                         <p className="text-[11px] text-slate-500 font-medium">ค่าความร้อนซีล เวลาแช่ และตรวจสอบคุณภาพแพ็คเกจ</p>
@@ -1568,7 +1575,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                       <div className={`border p-3.5 rounded-2xl flex flex-col gap-2.5 ${subCardBg}`}>
                         <div className="flex items-center justify-between text-xs font-bold text-slate-800">
                           <span className="flex items-center gap-1.5">
-                            <Gauge className="w-4 h-4 text-blue-600" /> แช่จอหน้า-หลัง <span className="text-rose-500">*</span>
+                            <Gauge className="w-4 h-4 text-amber-700" /> แช่จอหน้า-หลัง <span className="text-rose-500">*</span>
                           </span>
                           <span
                             className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${
@@ -1637,7 +1644,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                       <div className={`border p-3.5 rounded-2xl flex flex-col gap-2.5 ${subCardBg}`}>
                         <div className="flex items-center justify-between text-xs font-bold text-slate-800">
                           <span className="flex items-center gap-1.5">
-                            <Gauge className="w-4 h-4 text-blue-600" /> แช่จอกลาง <span className="text-rose-500">*</span>
+                            <Gauge className="w-4 h-4 text-amber-700" /> แช่จอกลาง <span className="text-rose-500">*</span>
                           </span>
                           <span
                             className={`text-[10px] font-semibold px-2.5 py-0.5 rounded-full ${
@@ -1705,8 +1712,8 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
 
                     {/* QC Checklist */}
                     <div>
-                      <div className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-2.5 flex items-center gap-1.5 font-display">
-                        <ListCheck className="w-4 h-4 text-blue-600" /> Quality & Package Verification{' '}
+                      <div className="text-xs font-bold text-amber-800 uppercase tracking-wider mb-2.5 flex items-center gap-1.5 font-display">
+                        <ListCheck className="w-4 h-4 text-amber-700" /> Quality & Package Verification{' '}
                         <span className="text-rose-500">*</span>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
@@ -1722,7 +1729,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                           return (
                             <div key={item.key} className={`border p-3 rounded-2xl flex flex-col gap-2 ${subCardBg}`}>
                               <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                                <CheckSquare className="w-3.5 h-3.5 text-blue-600" /> {item.label}{' '}
+                                <CheckSquare className="w-3.5 h-3.5 text-amber-700" /> {item.label}{' '}
                                 <span className="text-rose-500">*</span>
                               </span>
                               <div className="grid grid-cols-2 gap-2">
@@ -1799,7 +1806,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:brightness-110 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-500/30 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
+                        className="flex-1 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-amber-500 via-orange-600 to-amber-800 hover:brightness-110 text-white font-bold text-xs sm:text-sm shadow-lg shadow-amber-700/35 flex items-center justify-center gap-2 transition-all active:scale-[0.98]"
                       >
                         <Save className="w-4 h-4" /> บันทึก
                       </button>
@@ -1859,6 +1866,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 inputBg={inputBg}
                 machines={DEMER_MACHINES}
                 inspectors={DEMER_INSPECTORS}
+                themeTone="brown"
               />
             </Suspense>
           </main>
@@ -1890,6 +1898,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 targetSheetName="FilmRoll_logs_demer"
                 sheetSubtitle="อัปโหลดรูปป้าย Tag เข้า Google Drive + บันทึก/ดึงประวัติจากชีต FilmRoll_logs_demer อัตโนมัติ (ประหยัดโควต้า Firebase)"
                 inspectors={DEMER_INSPECTORS}
+                themeTone="brown"
               />
             </Suspense>
           </main>
@@ -1921,6 +1930,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 isBackingUpSheet={isBackingUpEvents}
                 targetSheetName="Downtime_log_demer"
                 sheetSubtitle="บันทึกและดึงประวัติเหตุการณ์/เวลาหยุดเครื่อง ไลน์ Demer จากชีต Downtime_log_demer อัตโนมัติ"
+                themeTone="brown"
               />
             </Suspense>
           </main>
@@ -1963,6 +1973,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
                 textMuted={textMuted}
                 machines={DEMER_MACHINES}
                 inspectors={DEMER_INSPECTORS}
+                themeTone="brown"
               />
             </Suspense>
           </main>
@@ -1980,7 +1991,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
               icon: (
                 <ClipboardEdit
                   className={`w-6 h-6 transition-colors duration-200 ${
-                    mobileTargetNavKey === 'form' ? 'text-white' : 'text-blue-600'
+                    mobileTargetNavKey === 'form' ? 'text-white' : 'text-amber-700'
                   }`}
                 />
               ),
@@ -2075,7 +2086,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
               left: `${mobileNavIndicatorStyle.left}px`,
               width: `${mobileNavIndicatorStyle.width}px`,
               opacity: mobileNavIndicatorStyle.opacity,
-              background: 'linear-gradient(to right, #3498db, #8e44ad)',
+              background: 'linear-gradient(to right, #f59e0b, #c2410c, #78350f)',
             }}
           />
         </nav>
@@ -2083,15 +2094,15 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
 
       {/* Toast Notification */}
       {toastMsg && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 border px-5 py-2.5 rounded-full text-xs font-black shadow-2xl flex items-center gap-2 bg-slate-900 text-white border-blue-500 shadow-blue-500/20 animate-toast-in">
-          <Sparkles className="w-4 h-4 text-blue-400 animate-spin" /> {toastMsg}
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 border px-5 py-2.5 rounded-full text-xs font-black shadow-2xl flex items-center gap-2 bg-amber-950 text-white border-amber-500 shadow-amber-600/25 animate-toast-in">
+          <Sparkles className="w-4 h-4 text-amber-400 animate-spin" /> {toastMsg}
         </div>
       )}
 
       {/* Success Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="border rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl space-y-3 bg-white border-slate-300 text-slate-900 animate-modal-pop">
+          <div className="border rounded-3xl p-6 max-w-sm w-full text-center shadow-2xl space-y-3 bg-white border-amber-200 text-slate-900 animate-modal-pop">
             <div className="w-14 h-14 rounded-full bg-emerald-500/20 text-emerald-700 border border-emerald-500/40 flex items-center justify-center mx-auto text-xl shadow-lg shadow-emerald-500/25">
               <Check className="w-7 h-7" />
             </div>
@@ -2099,7 +2110,7 @@ export default function DemerPage({ onBackToMain }: DemerPageProps) {
             <p className={`text-xs font-semibold ${textMuted}`}>{modalDesc}</p>
             <button
               onClick={() => setShowModal(false)}
-              className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs shadow-lg shadow-blue-500/25 hover:scale-[1.02] transition ring-2 ring-blue-400/50"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 via-orange-600 to-amber-800 hover:brightness-110 text-white font-black text-xs shadow-lg shadow-amber-700/25 hover:scale-[1.02] transition ring-2 ring-amber-400/50"
             >
               เรียบร้อย
             </button>
