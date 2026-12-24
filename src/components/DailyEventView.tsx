@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   CalendarClock,
   CalendarDays,
   ChevronDown,
@@ -23,6 +24,18 @@ import {
   UserCheck,
   Wrench
 } from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  Cell,
+  ComposedChart,
+  Line,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
 import { DailyEventRecord } from '../types';
 import { DatabaseService } from '../services/database';
 import {
@@ -584,15 +597,136 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
       };
     });
 
-    const top10LongestEvents = [...filteredEvents]
+    const top20LongestEvents = [...filteredEvents]
       .sort((a, b) => {
         const diff = (Number(b.durationMin) || 0) - (Number(a.durationMin) || 0);
         if (diff !== 0) return diff;
         return String(b.eventDate || '').localeCompare(String(a.eventDate || ''));
       })
-      .slice(0, 10);
-    const maxTopDuration = Math.max(1, Number(top10LongestEvents[0]?.durationMin) || 1);
-    const top10TotalMin = top10LongestEvents.reduce((s, ev) => s + (Number(ev.durationMin) || 0), 0);
+      .slice(0, 20);
+    const maxTopDuration = Math.max(1, Number(top20LongestEvents[0]?.durationMin) || 1);
+    const top20TotalMin = top20LongestEvents.reduce((s, ev) => s + (Number(ev.durationMin) || 0), 0);
+    const shareOfFilteredPct =
+      totalDowntimeMinutes > 0 ? Math.round((top20TotalMin / totalDowntimeMinutes) * 1000) / 10 : 0;
+
+    let runningParetoMin = 0;
+    const paretoData = top20LongestEvents.map((ev, index) => {
+      const dur = Number(ev.durationMin) || 0;
+      const prevCumPct = top20TotalMin > 0 ? (runningParetoMin / top20TotalMin) * 100 : 0;
+      runningParetoMin += dur;
+      const pct = top20TotalMin > 0 ? Math.round((dur / top20TotalMin) * 1000) / 10 : 0;
+      const cumPct =
+        top20TotalMin > 0
+          ? Math.min(100, Math.round((runningParetoMin / top20TotalMin) * 1000) / 10)
+          : 0;
+      const isVitalFew = dur > 0 && prevCumPct < 80;
+      const m =
+        eventMachines.find(item => isSameMachineName(item.name, ev.machine)) ||
+        (eventMachines.length === 1 ? eventMachines[0] : undefined);
+      return {
+        rank: index + 1,
+        rankLabel: `#${index + 1}`,
+        machine: ev.machine,
+        machineColor: m?.color || '#64748b',
+        eventDate: formatDateDMY(ev.eventDate),
+        timeRange: `${ev.startTime || '--:--'} – ${ev.endTime || '--:--'}`,
+        shift: ev.shift,
+        operator: ev.operator || '',
+        detail: ev.detail || '-',
+        solution: ev.solution || '',
+        duration: dur,
+        pct,
+        cumPct,
+        isVitalFew,
+        ev,
+      };
+    });
+    const vitalFewCount = paretoData.filter(d => d.isVitalFew).length;
+    const vitalFewPct = vitalFewCount > 0 ? paretoData[vitalFewCount - 1].cumPct : 0;
+
+    const isBlueTheme = themeTone === 'blue';
+    const isBrownTheme = themeTone === 'brown';
+    const paretoGradId = isBlueTheme ? 'paretoBlue' : isBrownTheme ? 'paretoBrown' : 'paretoDefault';
+    const paretoPalette = isBlueTheme
+      ? {
+          cardBorder: 'border-sky-200/90',
+          headerGrad: 'from-sky-500 via-blue-600 to-indigo-600',
+          surfaceGrad: 'from-sky-50/90 via-white/95 to-indigo-50/75',
+          barStart: '#06b6d4',
+          barEnd: '#2563eb',
+          barDimStart: '#93c5fd',
+          barDimEnd: '#c7d2fe',
+          lineColor: '#f43f5e',
+          refColor: '#f43f5e',
+          gridColor: 'rgba(14, 165, 233, 0.14)',
+          pillBg: 'bg-sky-50 border-sky-200 text-sky-700',
+          vitalBadge: 'bg-cyan-50 border-cyan-200 text-cyan-700',
+          durationChip: 'bg-sky-50 border-sky-200 text-blue-700',
+          rowHover: 'hover:bg-sky-50/55',
+          rankTop1: 'bg-gradient-to-br from-sky-500 to-blue-700 text-white shadow-sm shadow-blue-500/35 ring-2 ring-sky-200',
+          rankTop3: 'bg-gradient-to-br from-cyan-500 to-sky-600 text-white shadow-sm shadow-cyan-500/30',
+          barProgressTop1: 'bg-gradient-to-r from-cyan-500 to-blue-600',
+          barProgressTop3: 'bg-gradient-to-r from-sky-400 to-indigo-500',
+          barProgressDim: 'bg-sky-300',
+          legendDotMain: 'from-cyan-400 to-blue-600',
+          legendDotDim: 'from-blue-300 to-indigo-200',
+          legendLine: 'bg-rose-500',
+          insightText: 'text-blue-800',
+          insightBg: 'bg-sky-100/75 border-sky-200/80',
+        }
+      : isBrownTheme
+        ? {
+            cardBorder: 'border-amber-200/90',
+            headerGrad: 'from-amber-500 via-orange-600 to-amber-800',
+            surfaceGrad: 'from-amber-50/90 via-white/95 to-orange-50/75',
+            barStart: '#f59e0b',
+            barEnd: '#b45309',
+            barDimStart: '#fcd34d',
+            barDimEnd: '#fed7aa',
+            lineColor: '#0d9488',
+            refColor: '#0d9488',
+            gridColor: 'rgba(217, 119, 6, 0.14)',
+            pillBg: 'bg-amber-50 border-amber-200 text-amber-800',
+            vitalBadge: 'bg-teal-50 border-teal-200 text-teal-700',
+            durationChip: 'bg-amber-50 border-amber-200 text-amber-800',
+            rowHover: 'hover:bg-amber-50/55',
+            rankTop1: 'bg-gradient-to-br from-amber-500 to-amber-800 text-white shadow-sm shadow-amber-600/35 ring-2 ring-amber-200',
+            rankTop3: 'bg-gradient-to-br from-orange-400 to-amber-600 text-white shadow-sm shadow-orange-500/30',
+            barProgressTop1: 'bg-gradient-to-r from-amber-500 to-amber-800',
+            barProgressTop3: 'bg-gradient-to-r from-amber-400 to-orange-500',
+            barProgressDim: 'bg-amber-300',
+            legendDotMain: 'from-amber-400 to-amber-700',
+            legendDotDim: 'from-amber-200 to-orange-200',
+            legendLine: 'bg-teal-600',
+            insightText: 'text-amber-900',
+            insightBg: 'bg-amber-100/75 border-amber-200/80',
+          }
+        : {
+            cardBorder: 'border-rose-200/90',
+            headerGrad: 'from-rose-500 via-orange-500 to-amber-500',
+            surfaceGrad: 'from-rose-50/85 via-white/95 to-amber-50/70',
+            barStart: '#f43f5e',
+            barEnd: '#f97316',
+            barDimStart: '#fda4af',
+            barDimEnd: '#fed7aa',
+            lineColor: '#6366f1',
+            refColor: '#6366f1',
+            gridColor: 'rgba(244, 63, 94, 0.12)',
+            pillBg: 'bg-rose-50 border-rose-200 text-rose-700',
+            vitalBadge: 'bg-indigo-50 border-indigo-200 text-indigo-700',
+            durationChip: 'bg-rose-50 border-rose-200 text-rose-700',
+            rowHover: 'hover:bg-rose-50/45',
+            rankTop1: 'bg-gradient-to-br from-rose-600 to-red-600 text-white shadow-sm shadow-rose-500/35 ring-2 ring-rose-200',
+            rankTop3: 'bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-sm shadow-orange-500/30',
+            barProgressTop1: 'bg-gradient-to-r from-rose-500 to-orange-500',
+            barProgressTop3: 'bg-gradient-to-r from-orange-400 to-amber-500',
+            barProgressDim: 'bg-rose-300',
+            legendDotMain: 'from-rose-500 to-orange-500',
+            legendDotDim: 'from-rose-200 to-orange-200',
+            legendLine: 'bg-indigo-500',
+            insightText: 'text-rose-900',
+            insightBg: 'bg-rose-100/75 border-rose-200/80',
+          };
 
     return (
       <section className="space-y-4">
@@ -664,122 +798,332 @@ export const DailyEventView: React.FC<DailyEventViewProps> = ({
           </div>
         </div>
 
-        {/* Top 10 Longest Downtime Events Ranking Card */}
-        <div className={`backdrop-blur-xl border border-rose-200/90 rounded-2xl shadow-glass overflow-hidden ${cardBg}`}>
-          <div className="px-4 py-3 bg-gradient-to-r from-rose-600 via-red-600 to-orange-600 text-white flex flex-wrap items-center justify-between gap-2">
-            <h4 className="text-xs sm:text-sm font-black font-display flex items-center gap-2">
-              <span>🏆 10 อันดับเหตุการณ์ที่หยุดซ่อมนานที่สุด</span>
+        {/* Top 20 Longest Downtime Events + Modern Pareto Chart Card */}
+        <div className={`backdrop-blur-xl border ${paretoPalette.cardBorder} rounded-3xl shadow-glass overflow-hidden ${cardBg}`}>
+          <div className={`px-4 sm:px-5 py-3.5 bg-gradient-to-r ${paretoPalette.headerGrad} text-white flex flex-wrap items-center justify-between gap-2`}>
+            <h4 className="text-xs sm:text-sm font-black font-display flex items-center gap-2 tracking-wide">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-xl bg-white/25 backdrop-blur-sm shadow-inner">
+                <BarChart3 className="w-4 h-4 text-white" />
+              </span>
+              <span>🏆 20 อันดับเหตุการณ์ที่หยุดซ่อมนานที่สุด &amp; Pareto Chart</span>
             </h4>
-            <div className="flex items-center gap-1.5 text-[11px] font-mono font-bold">
-              <span className="bg-white/20 px-2.5 py-0.5 rounded-lg">Top {top10LongestEvents.length}</span>
-              {top10LongestEvents.length > 0 && (
-                <span className="bg-black/20 px-2.5 py-0.5 rounded-lg">
-                  รวม {top10TotalMin.toLocaleString()} นาที
-                </span>
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono font-bold">
+              <span className="bg-white/25 backdrop-blur-sm px-2.5 py-0.5 rounded-xl border border-white/25">
+                Top {top20LongestEvents.length}
+              </span>
+              {top20LongestEvents.length > 0 && (
+                <>
+                  <span className="bg-black/20 px-2.5 py-0.5 rounded-xl">
+                    รวม {top20TotalMin.toLocaleString()} นาที
+                  </span>
+                  <span className="bg-white/20 px-2.5 py-0.5 rounded-xl">
+                    {shareOfFilteredPct}% ของทั้งหมด
+                  </span>
+                </>
               )}
             </div>
           </div>
 
-          {top10LongestEvents.length === 0 ? (
-            <div className="py-10 px-4 text-center text-slate-500 bg-white/80">
+          {top20LongestEvents.length === 0 ? (
+            <div className="py-12 px-4 text-center text-slate-500 bg-white/85">
               <Inbox className="w-8 h-8 text-slate-300 mx-auto mb-1.5" />
               <p className="text-xs font-bold text-slate-600">ยังไม่มีข้อมูลเหตุการณ์ตามเงื่อนไขที่เลือก</p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-200/75 bg-white/85 backdrop-blur-md">
-              {top10LongestEvents.map((ev, index) => {
-                const dur = Number(ev.durationMin) || 0;
-                const pctOfMax = Math.max(4, Math.round((dur / maxTopDuration) * 100));
-                const m =
-                  eventMachines.find(item => isSameMachineName(item.name, ev.machine)) ||
-                  (eventMachines.length === 1 ? eventMachines[0] : undefined);
-                const rank = index + 1;
-                const rankBadgeClass =
-                  rank === 1
-                    ? 'bg-gradient-to-br from-rose-600 to-red-600 text-white shadow-sm shadow-rose-500/35 ring-2 ring-rose-200'
-                    : rank === 2
-                      ? 'bg-gradient-to-br from-orange-500 to-amber-600 text-white shadow-sm shadow-orange-500/30'
-                      : rank === 3
-                        ? 'bg-gradient-to-br from-amber-500 to-yellow-600 text-white shadow-sm shadow-amber-500/30'
+            <>
+              {/* Modern Vibrant Youthful Pareto Chart Section */}
+              <div className={`p-4 sm:p-5 bg-gradient-to-br ${paretoPalette.surfaceGrad} border-b border-slate-200/75`}>
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 mb-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px] font-bold ${paretoPalette.insightBg} ${paretoPalette.insightText}`}>
+                      <Sparkles className="w-3.5 h-3.5" />
+                      Pareto 80/20: {vitalFewCount} เหตุการณ์หลัก = {vitalFewPct}% ของ Top {paretoData.length}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`w-3 h-3 rounded-md bg-gradient-to-br ${paretoPalette.legendDotMain} shadow-2xs`} />
+                      กลุ่มหลัก (≤80%)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className={`w-3 h-3 rounded-md bg-gradient-to-br ${paretoPalette.legendDotDim} shadow-2xs`} />
+                      กลุ่มรอง (&gt;80%)
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="inline-flex items-center">
+                        <span className={`w-4 h-0.5 ${paretoPalette.legendLine} rounded-full`} />
+                        <span className={`-ml-2.5 w-2 h-2 rounded-full bg-white border-2 ${isBlueTheme ? 'border-rose-500' : isBrownTheme ? 'border-teal-600' : 'border-indigo-500'}`} />
+                      </span>
+                      % สะสม
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-white/85 backdrop-blur-md border border-white/90 shadow-sm p-2.5 sm:p-4 overflow-x-auto">
+                  <div className="min-w-[660px] sm:min-w-0 h-[270px] sm:h-[310px]">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <ComposedChart
+                        data={paretoData}
+                        margin={{ top: 18, right: 12, left: -4, bottom: 8 }}
+                      >
+                        <defs>
+                          <linearGradient id={`${paretoGradId}-main`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={paretoPalette.barStart} stopOpacity={0.96} />
+                            <stop offset="100%" stopColor={paretoPalette.barEnd} stopOpacity={0.88} />
+                          </linearGradient>
+                          <linearGradient id={`${paretoGradId}-dim`} x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={paretoPalette.barDimStart} stopOpacity={0.82} />
+                            <stop offset="100%" stopColor={paretoPalette.barDimEnd} stopOpacity={0.55} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="4 4" vertical={false} stroke={paretoPalette.gridColor} />
+                        <XAxis
+                          dataKey="rankLabel"
+                          tick={{ fontSize: 11, fontWeight: 700, fill: '#475569' }}
+                          axisLine={{ stroke: '#e2e8f0' }}
+                          tickLine={false}
+                          dy={4}
+                        />
+                        <YAxis
+                          yAxisId="left"
+                          tick={{ fontSize: 10, fontWeight: 700, fill: '#64748b' }}
+                          axisLine={false}
+                          tickLine={false}
+                          tickFormatter={(v) => `${v}`}
+                          label={{
+                            value: 'นาที',
+                            angle: -90,
+                            position: 'insideLeft',
+                            offset: 12,
+                            style: { fontSize: 10, fontWeight: 700, fill: '#64748b' },
+                          }}
+                        />
+                        <YAxis
+                          yAxisId="right"
+                          orientation="right"
+                          domain={[0, 100]}
+                          ticks={[0, 20, 40, 60, 80, 100]}
+                          tick={{ fontSize: 10, fontWeight: 700, fill: paretoPalette.lineColor }}
+                          axisLine={false}
+                          tickLine={false}
+                          tickFormatter={(v) => `${v}%`}
+                        />
+                        <ReferenceLine
+                          yAxisId="right"
+                          y={80}
+                          stroke={paretoPalette.refColor}
+                          strokeDasharray="6 4"
+                          strokeWidth={1.8}
+                          label={{
+                            value: 'เกณฑ์ 80%',
+                            position: 'insideTopRight',
+                            fill: paretoPalette.refColor,
+                            fontSize: 10,
+                            fontWeight: 800,
+                          }}
+                        />
+                        <Tooltip
+                          cursor={{ fill: isBlueTheme ? 'rgba(14,165,233,0.08)' : isBrownTheme ? 'rgba(217,119,6,0.08)' : 'rgba(244,63,94,0.07)' }}
+                          content={({ active, payload }) => {
+                            if (!active || !payload || payload.length === 0) return null;
+                            const d = payload[0].payload;
+                            return (
+                              <div className="max-w-[270px] rounded-2xl bg-slate-900/95 text-white p-3 shadow-xl border border-white/15 backdrop-blur-md">
+                                <div className="flex items-center justify-between gap-2 mb-1.5">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span className="px-1.5 py-0.5 rounded-md bg-white/20 font-mono text-[10px] font-black">
+                                      #{d.rank}
+                                    </span>
+                                    <span
+                                      className="px-1.5 py-0.5 rounded-md text-[10px] font-bold truncate"
+                                      style={{ backgroundColor: d.machineColor }}
+                                    >
+                                      {d.machine}
+                                    </span>
+                                  </div>
+                                  <span className="text-[10px] font-mono text-slate-300 whitespace-nowrap">
+                                    กะ {d.shift}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] font-bold text-white leading-snug mb-1.5 break-words">
+                                  {d.detail}
+                                </p>
+                                <div className="text-[10px] text-slate-300 font-mono mb-2">
+                                  {d.eventDate} ({d.timeRange}){d.operator ? ` • ${d.operator}` : ''}
+                                </div>
+                                <div className="grid grid-cols-3 gap-1.5 text-center pt-1.5 border-t border-white/15 font-mono">
+                                  <div className="rounded-lg bg-white/10 py-1 px-1">
+                                    <div className="text-[9px] text-slate-300">เวลาหยุด</div>
+                                    <div className="text-[11px] font-black text-amber-300">
+                                      {Number(d.duration).toLocaleString()} น.
+                                    </div>
+                                  </div>
+                                  <div className="rounded-lg bg-white/10 py-1 px-1">
+                                    <div className="text-[9px] text-slate-300">สัดส่วน</div>
+                                    <div className="text-[11px] font-black text-sky-300">{d.pct}%</div>
+                                  </div>
+                                  <div className="rounded-lg bg-white/10 py-1 px-1">
+                                    <div className="text-[9px] text-slate-300">สะสม</div>
+                                    <div className="text-[11px] font-black text-emerald-300">{d.cumPct}%</div>
+                                  </div>
+                                </div>
+                                {d.isVitalFew && (
+                                  <div className="mt-2 text-center rounded-lg bg-gradient-to-r from-amber-400/25 to-emerald-400/25 border border-white/15 py-0.5 text-[10px] font-bold text-amber-200">
+                                    ⭐ อยู่ในกลุ่มเหตุการณ์สำคัญ 80%
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          }}
+                        />
+                        <Bar
+                          yAxisId="left"
+                          dataKey="duration"
+                          name="เวลาหยุด (นาที)"
+                          radius={[8, 8, 2, 2]}
+                          maxBarSize={34}
+                        >
+                          {paretoData.map((entry) => (
+                            <Cell
+                              key={`pareto-bar-${entry.rank}`}
+                              fill={entry.isVitalFew ? `url(#${paretoGradId}-main)` : `url(#${paretoGradId}-dim)`}
+                            />
+                          ))}
+                        </Bar>
+                        <Line
+                          yAxisId="right"
+                          type="monotone"
+                          dataKey="cumPct"
+                          name="% สะสม"
+                          stroke={paretoPalette.lineColor}
+                          strokeWidth={3}
+                          dot={{
+                            r: 3.5,
+                            fill: '#ffffff',
+                            stroke: paretoPalette.lineColor,
+                            strokeWidth: 2.2,
+                          }}
+                          activeDot={{
+                            r: 6,
+                            fill: paretoPalette.lineColor,
+                            stroke: '#ffffff',
+                            strokeWidth: 2.5,
+                          }}
+                        />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ranked Top 20 Event List */}
+              <div className="px-4 py-2 bg-slate-50/90 border-b border-slate-200/75 flex items-center justify-between text-[11px] font-bold text-slate-600">
+                <span>รายละเอียดอันดับ #1 – #{paretoData.length}</span>
+                <span className="font-mono text-slate-500">
+                  เลื่อนดูได้ทั้งหมด {paretoData.length} รายการ
+                </span>
+              </div>
+              <div className="divide-y divide-slate-200/75 bg-white/85 backdrop-blur-md max-h-[680px] overflow-y-auto">
+                {paretoData.map((item) => {
+                  const { ev, rank, duration: dur, pct, cumPct, isVitalFew, machineColor } = item;
+                  const pctOfMax = Math.max(4, Math.round((dur / maxTopDuration) * 100));
+                  const rankBadgeClass =
+                    rank === 1
+                      ? paretoPalette.rankTop1
+                      : rank <= 3
+                        ? paretoPalette.rankTop3
                         : 'bg-slate-100 text-slate-700 border border-slate-200';
 
-                return (
-                  <div
-                    key={ev.id || `top-${index}`}
-                    className="p-3 sm:px-4 hover:bg-rose-50/40 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-                  >
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
-                      <div
-                        className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 mt-0.5 ${rankBadgeClass}`}
-                      >
-                        #{rank}
+                  return (
+                    <div
+                      key={ev.id || `top-${rank}`}
+                      className={`p-3 sm:px-4 ${paretoPalette.rowHover} transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`}
+                    >
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center font-mono text-xs font-black shrink-0 mt-0.5 ${rankBadgeClass}`}
+                        >
+                          #{rank}
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-2xs whitespace-nowrap"
+                              style={{ backgroundColor: machineColor }}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                              {ev.machine}
+                            </span>
+                            <span className="text-[11px] font-mono font-bold text-slate-700">
+                              {item.eventDate}
+                            </span>
+                            <span className="text-[11px] font-mono font-semibold text-slate-500">
+                              ({item.timeRange})
+                            </span>
+                            <span className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[10px] font-bold">
+                              กะ {ev.shift}
+                            </span>
+                            {isVitalFew && (
+                              <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-bold ${paretoPalette.vitalBadge}`}>
+                                Pareto 80%
+                              </span>
+                            )}
+                            {item.operator && (
+                              <span className="text-[11px] font-semibold text-slate-500 truncate">
+                                • {item.operator}
+                              </span>
+                            )}
+                          </div>
+
+                          <p className="text-xs font-bold text-slate-800 break-words leading-snug">
+                            {item.detail}
+                          </p>
+
+                          {item.solution.trim() && (
+                            <p className="text-[11px] font-semibold text-emerald-700 break-words">
+                              <span className="font-bold">แนวทางแก้ไข:</span> {item.solution}
+                            </p>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span
-                            className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg text-[11px] font-bold text-white shadow-2xs whitespace-nowrap"
-                            style={{ backgroundColor: m?.color || '#64748b' }}
-                          >
-                            <span className="w-1.5 h-1.5 rounded-full bg-white" />
-                            {ev.machine}
+                      <div className="sm:w-52 shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between gap-1.5 pl-11 sm:pl-0">
+                        <div className="flex flex-wrap items-baseline justify-end gap-1.5">
+                          <span className={`inline-flex items-center px-2.5 py-1 rounded-xl border font-mono text-xs sm:text-sm font-black whitespace-nowrap ${paretoPalette.durationChip}`}>
+                            {dur.toLocaleString()} นาที
                           </span>
-                          <span className="text-[11px] font-mono font-bold text-slate-700">
-                            {formatDateDMY(ev.eventDate)}
-                          </span>
-                          <span className="text-[11px] font-mono font-semibold text-slate-500">
-                            ({ev.startTime || '--:--'} – {ev.endTime || '--:--'})
-                          </span>
-                          <span className="px-1.5 py-0.5 rounded-md bg-blue-50 border border-blue-200/80 text-blue-800 text-[10px] font-bold">
-                            กะ {ev.shift}
-                          </span>
-                          {ev.operator && (
-                            <span className="text-[11px] font-semibold text-slate-500 truncate">
-                              • {ev.operator}
+                          {dur >= 60 && (
+                            <span className="text-[10px] font-mono font-bold text-slate-500 whitespace-nowrap">
+                              ({Math.floor(dur / 60)} ชม. {dur % 60} น.)
                             </span>
                           )}
                         </div>
-
-                        <p className="text-xs font-bold text-slate-800 break-words leading-snug">
-                          {ev.detail || '-'}
-                        </p>
-
-                        {ev.solution && ev.solution.trim() && (
-                          <p className="text-[11px] font-semibold text-emerald-700 break-words">
-                            <span className="font-bold">แนวทางแก้ไข:</span> {ev.solution}
-                          </p>
-                        )}
+                        <div className="flex items-center gap-2 text-[10px] font-mono font-bold text-slate-500">
+                          <span>{pct}%</span>
+                          <span className="text-slate-300">|</span>
+                          <span style={{ color: paretoPalette.lineColor }}>สะสม {cumPct}%</span>
+                        </div>
+                        <div className="w-28 sm:w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              rank === 1
+                                ? paretoPalette.barProgressTop1
+                                : rank <= 3
+                                  ? paretoPalette.barProgressTop3
+                                  : isVitalFew
+                                    ? paretoPalette.barProgressTop1
+                                    : paretoPalette.barProgressDim
+                            }`}
+                            style={{ width: `${pctOfMax}%` }}
+                          />
+                        </div>
                       </div>
                     </div>
-
-                    <div className="sm:w-44 shrink-0 flex flex-row sm:flex-col items-center sm:items-end justify-between gap-1.5 pl-11 sm:pl-0">
-                      <div className="flex items-baseline gap-1.5">
-                        <span className="inline-flex items-center px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-mono text-xs sm:text-sm font-black whitespace-nowrap">
-                          {dur.toLocaleString()} นาที
-                        </span>
-                        {dur >= 60 && (
-                          <span className="text-[10px] font-mono font-bold text-slate-500 whitespace-nowrap">
-                            ({Math.floor(dur / 60)} ชม. {dur % 60} น.)
-                          </span>
-                        )}
-                      </div>
-                      <div className="w-28 sm:w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${
-                            rank === 1
-                              ? 'bg-gradient-to-r from-rose-600 to-red-500'
-                              : rank <= 3
-                                ? 'bg-gradient-to-r from-orange-500 to-amber-500'
-                                : 'bg-rose-400'
-                          }`}
-                          style={{ width: `${pctOfMax}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </>
           )}
         </div>
 
